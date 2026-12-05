@@ -7,6 +7,7 @@ import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Graphics2D;
+import java.awt.Image;
 import java.awt.Point;
 import java.awt.RenderingHints;
 import java.awt.Shape;
@@ -218,9 +219,22 @@ public class PageImage implements PageDrawable {
 			photoGraphics.fill(imageShape(corners, imgLeft, imgTop, effImgWidth, effImgHeight));
 			photoGraphics.setComposite(AlphaComposite.SrcIn);
 		}
-		photoGraphics.drawImage(baseImg,
-				imgLeft, imgTop, imgLeft + effImgWidth, imgTop + effImgHeight,
-				leftOffset, topOffset, leftOffset + (int)Math.round(sw), topOffset + (int)Math.round(sh), null);
+		int sourceWidth = (int)Math.round(sw);
+		int sourceHeight = (int)Math.round(sh);
+		if (sourceWidth > 0 && sourceHeight > 0 && effImgWidth > 0 && effImgHeight > 0
+				&& (sourceWidth > effImgWidth || sourceHeight > effImgHeight)
+				&& leftOffset >= 0 && sourceWidth <= baseImg.getWidth() - leftOffset
+				&& topOffset >= 0 && sourceHeight <= baseImg.getHeight() - topOffset) {
+			// Average the cutout before composing the photo so fine patterns do not alias in print.
+			BufferedImage cutout = baseImg.getSubimage(leftOffset, topOffset, sourceWidth, sourceHeight);
+			Image reduced = cutout.getScaledInstance(Math.min(sourceWidth, effImgWidth),
+					Math.min(sourceHeight, effImgHeight), Image.SCALE_AREA_AVERAGING);
+			photoGraphics.drawImage(reduced, imgLeft, imgTop, effImgWidth, effImgHeight, null);
+		} else {
+			photoGraphics.drawImage(baseImg,
+					imgLeft, imgTop, imgLeft + effImgWidth, imgTop + effImgHeight,
+					leftOffset, topOffset, leftOffset + sourceWidth, topOffset + sourceHeight, null);
+		}
 		if (rounded) {
 			photoGraphics.dispose();
 			g2d.drawImage(photo, 0, 0, null);

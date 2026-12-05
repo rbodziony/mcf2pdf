@@ -14,7 +14,6 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.Writer;
 import java.text.AttributedCharacterIterator;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Vector;
 import java.util.regex.Matcher;
@@ -79,6 +78,8 @@ public class PageText implements PageDrawable {
 	private void parseText() {
 		// parse text out of content
 		String htmlText = text.getHtmlContent();
+		// Ignore indentation before tags in pretty-printed HTML, keeping inline spaces.
+		htmlText = htmlText.replaceAll("[\\r\\n]+[ \t]+(?=<)", "");
 		htmlText = htmlText.replaceAll("\\n", "");
 		htmlText = htmlText.replaceAll("\\r", "");
 		log.debug("processing html" +htmlText);
@@ -106,100 +107,65 @@ public class PageText implements PageDrawable {
 			log.debug("tablestyle="+tablestyle);
 			setTableMargins(tablestyle);
 		}
-		FormattedTextParagraph para =null;
-		for(Node el : body.get(0).children()) {
-			if (el instanceof TextNode) continue;
-			Element par = (Element) el;
-			log.debug("el =" + el.toString());
-			log.debug("el.tagname =" + par.tagName());
-			//if (par.tagName().equalsIgnoreCase("table")) {
-				//Iterator<Element> it = par.children().iterator();
-				Iterator<Element> it = par.select("p").iterator();
-				// checking if there is a p
-			 	if(it.hasNext() == false) {
-					 log.debug("no pars");
-					para = new FormattedTextParagraph();
-					if (par.select("span").size() > 0) {
-						// now para content spans
-						String paraStyle = par.attr("style");
-						for (Element span : par.select("span")) {
-							String spanText = ((TextNode) span.childNodes().get(0)).getWholeText();
-							String spanCss = span.attr("style");
-							para.addText(createFormattedText(spanText, spanCss));
-							if (span.select("br").size() > 0) {
-								para = para.createEmptyCopy();
-								paraStyle = par.attr("style");
-								para.addText(createFormattedText(" ", paraStyle));
-							}
+		for (Element block : body.first().children()) {
+			Elements paragraphs = block.select("p");
+			if (paragraphs.isEmpty() && !block.select("span").isEmpty())
+				addInlineParagraph(block, new FormattedTextParagraph());
 
-						}
-						log.debug("para =" + para.toString());
-						paras.add(para);
-					}
+			for (Element paragraph : paragraphs) {
+				FormattedTextParagraph formatted = new FormattedTextParagraph();
+				switch (paragraph.attr("align")) {
+				case "center":
+					formatted.setAlignment(Alignment.CENTER);
+					break;
+				case "right":
+					formatted.setAlignment(Alignment.RIGHT);
+					break;
+				case "justify":
+					formatted.setAlignment(Alignment.JUSTIFY);
+					break;
+				default:
+					break;
 				}
-				while(it.hasNext()) {
-					par = it.next();
-					if (par.tagName().equalsIgnoreCase("p")) {
-						para = new FormattedTextParagraph();
-						String paraAlign = par.attr("align");
-						if (paraAlign != null) {
-							if ("center".equals(paraAlign))
-								para.setAlignment(Alignment.CENTER);
-							else if ("right".equals(paraAlign))
-								para.setAlignment(Alignment.RIGHT);
-							else if ("justify".equals(paraAlign))
-								para.setAlignment(Alignment.JUSTIFY);
-						}
-						String paraStyle = par.attr("style");
-						para.addText(createFormattedText("", paraStyle));
-						if (par.select("span").size() > 0) {
-							// now para content spans
-							for (Element span : par.select("span")) {
-								String spanText = ((TextNode) span.childNodes().get(0)).getWholeText();
-								String spanCss = span.attr("style");
-								para.addText(createFormattedText(spanText, spanCss));
-								if (span.select("br").size() > 0) {
-									para = para.createEmptyCopy();
-									paraStyle = par.attr("style");
-									para.addText(createFormattedText(" ", paraStyle));
-								}
-
-							}
-						}
-						// no span in para
-						else {
-							String paraText = par.text();
-							if (par.select("br").size() > 0) {
-								para = para.createEmptyCopy();
-								paraStyle = par.attr("style");
-								para.addText(createFormattedText(" ", paraStyle));
-
-							} else
-								para.addText(createFormattedText(paraText, ""));
-						}
-						log.debug("para =" + para.toString());
-						paras.add(para);
-						continue;
-					}
-					if (par.tagName().equalsIgnoreCase("span")) {
-						// there is no par element cheking or span only
-						// now para content spans
-
-						para = new FormattedTextParagraph();
-						String spanText = par.text();
-						String spanCss = par.attr("style");
-						para.addText(createFormattedText(spanText, spanCss));
-						paras.add(para);
-						log.debug("span =" + para.toString());
-						continue;
-					}
-					//par = it.next();
+				if (paragraph.select("span, br").isEmpty()) {
+					formatted.addText(createFormattedText(paragraph.text(), ""));
+					paras.add(formatted);
+				} else {
+					addInlineParagraph(paragraph, formatted);
 				}
-			//}
+			}
 		}
-
 	}
 
+	private void addInlineParagraph(Element root, FormattedTextParagraph paragraph) {
+		int previousParagraphCount = paras.size();
+		FormattedTextParagraph last = appendInlineText(root, paragraph, "", root.attr("style"));
+		if (!last.isEmpty() || paras.size() == previousParagraphCount)
+			paras.add(last);
+	}
+
+	private FormattedTextParagraph appendInlineText(Element element, FormattedTextParagraph paragraph,
+			String spanStyle, String paragraphStyle) {
+		if ("span".equals(element.tagName()))
+			spanStyle += ";" + element.attr("style");
+
+		// Read sibling text and inline elements in document order, preserving spaces between runs.
+		for (Node child : element.childNodes()) {
+			if (child instanceof TextNode textNode) {
+				paragraph.addText(createFormattedText(textNode.getWholeText(), spanStyle));
+			} else if (child instanceof Element inline) {
+				if ("br".equals(inline.tagName())) {
+					if (paragraph.isEmpty())
+						paragraph.addText(createFormattedText(" ", paragraphStyle + ";" + spanStyle));
+					paras.add(paragraph);
+					paragraph = paragraph.createEmptyCopy();
+				} else {
+					paragraph = appendInlineText(inline, paragraph, spanStyle, paragraphStyle);
+				}
+			}
+		}
+		return paragraph;
+	}
 
 	@Override
 	public boolean isVectorGraphic() {

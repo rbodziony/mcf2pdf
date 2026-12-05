@@ -41,13 +41,39 @@ public class PageTextTest {
 	}
 
 	@Test
-	public void test_003ParagrahOverSpan() throws Exception {
+	public void test_003ParagraphPreservesTextAroundSpanAndFormatting() {
 		McfTextImpl text = new McfTextImpl();
 		text.setHtmlContent(
-				"<html><head></head><body><p align=\"justify\" style=\" margin-top:12px; margin-bottom:12px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;\">test1<span style=\" font-size:8.25pt;\">P_And_Span</span></p></body></html>");
-		PageText test01 = new PageText(text);
-		Assert.assertTrue(test01.getParas().size() > 0);
-		Assert.assertTrue(test01.getParas().get(0).getTexts().get(0).getText().equalsIgnoreCase("P_And_Span"));
+				"<body style=\"font-family:'Serif'; font-size:11pt; font-weight:600;\">"
+				+ "<p>Caption <span style=\"font-weight:400; text-decoration:underline;\">1900</span> part two</p></body>");
+		var runs = new PageText(text).getParas().get(0).getTexts();
+
+		Assert.assertEquals(3, runs.size());
+		Assert.assertEquals("Caption ", runs.get(0).getText());
+		Assert.assertTrue(runs.get(0).isBold());
+		Assert.assertEquals("1900", runs.get(1).getText());
+		Assert.assertFalse(runs.get(1).isBold());
+		Assert.assertTrue(runs.get(1).isUnderline());
+		Assert.assertEquals(" part two", runs.get(2).getText());
+		Assert.assertTrue(runs.get(2).isBold());
+		Assert.assertFalse(runs.get(2).isUnderline());
+	}
+
+	@Test
+	public void inlineBreakRetainsTextAndFormattingOnBothLines() {
+		McfTextImpl text = new McfTextImpl();
+		text.setHtmlContent("<p align=\"center\">First <span style=\"font-weight:600;\">bold<br>still bold</span> second</p>");
+
+		var paragraphs = new PageText(text).getParas();
+		Assert.assertEquals(2, paragraphs.size());
+		Assert.assertEquals(FormattedTextParagraph.Alignment.CENTER, paragraphs.get(1).getAlignment());
+		Assert.assertEquals("First ", paragraphs.get(0).getTexts().get(0).getText());
+		Assert.assertEquals("bold", paragraphs.get(0).getTexts().get(1).getText());
+		Assert.assertTrue(paragraphs.get(0).getTexts().get(1).isBold());
+		Assert.assertEquals("still bold", paragraphs.get(1).getTexts().get(0).getText());
+		Assert.assertTrue(paragraphs.get(1).getTexts().get(0).isBold());
+		Assert.assertEquals(" second", paragraphs.get(1).getTexts().get(1).getText());
+		Assert.assertFalse(paragraphs.get(1).getTexts().get(1).isBold());
 	}
 
 	@Test
@@ -156,8 +182,6 @@ public class PageTextTest {
 		Assert.assertTrue(test10.getParas().get(0).getTexts().get(1).getText().equalsIgnoreCase("TEST12"));
 	}
 
-  // old testcases 
-  @Ignore
 	@Test
 	public void test_009ParwithSpanAndText() throws Exception{
 		McfTextImpl text = new McfTextImpl();
