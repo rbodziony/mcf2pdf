@@ -16,11 +16,20 @@ import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
 import java.io.*;
 import java.lang.ref.WeakReference;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 
 import javax.imageio.ImageIO;
+import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.parsers.ParserConfigurationException;
+import javax.xml.transform.TransformerException;
+import javax.xml.transform.TransformerFactory;
+import javax.xml.transform.dom.DOMSource;
+import javax.xml.transform.stream.StreamResult;
 
 import org.apache.batik.bridge.BridgeContext;
 import org.apache.batik.bridge.GVTBuilder;
@@ -38,8 +47,11 @@ import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.w3c.dom.Attr;
 import org.w3c.dom.Element;
+import org.w3c.dom.Node;
 import org.w3c.dom.svg.SVGDocument;
 import org.w3c.dom.svg.SVGPreserveAspectRatio;
+import org.xml.sax.SAXException;
+import org.xml.sax.helpers.DefaultHandler;
 
 import com.drew.imaging.ImageMetadataReader;
 import com.drew.imaging.ImageProcessingException;
@@ -57,6 +69,9 @@ import net.sf.mcf2pdf.mcfelements.util.webp.WebpLib;
 public final class ImageUtil {
 
 	private final static Log log = LogFactory.getLog(ImageUtil.class);
+	private static final String SVG_NAMESPACE = "http://www.w3.org/2000/svg";
+	private static final String XLINK_NAMESPACE = "http://www.w3.org/1999/xlink";
+	private static final String EMBEDDED_PNG = "data:image/png;base64,";
 	
 	/*
 	 * FIXME this uses CEWE Fotobook for MY personal pictures when they do not
@@ -88,6 +103,10 @@ public final class ImageUtil {
 	}
 
 	public static BufferedImage readImage(File imageFile) throws IOException {
+		if (imageFile.getName().toLowerCase(Locale.ROOT).endsWith(".svg")) {
+			BufferedImage fallback = readSvgWithPngFallback(imageFile);
+			return fallback != null ? fallback : internalRead(imageFile);
+		}
 		int orientation = getImageOrientation(imageFile);
 		BufferedImage img = internalRead(imageFile);
 
@@ -135,7 +154,6 @@ public final class ImageUtil {
 
 	private static int getImageOrientation(File imageFile) throws IOException {
 		try {
-			if(imageFile.getName().endsWith("svg")) return 0;
 			Metadata md = ImageMetadataReader.readMetadata(imageFile);
 
 			ExifDirectoryBase ed = md.getFirstDirectoryOfType(ExifDirectoryBase.class);
@@ -468,6 +486,56 @@ public final class ImageUtil {
 		drawOffset.y += rc.y;
 
 		return imgTgt;
+	}
+
+	private static BufferedImage readSvgWithPngFallback(File file) throws IOException {
+		byte[] source = Files.readAllBytes(file.toPath());
+		String markup = new String(source, StandardCharsets.ISO_8859_1);
+		if (!markup.contains("foreignObject") || !markup.contains(EMBEDDED_PNG))
+			return null;
+
+		try {
+			var factory = DocumentBuilderFactory.newDefaultNSInstance();
+			factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+			factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+			factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+			factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+			factory.setExpandEntityReferences(false);
+			var builder = factory.newDocumentBuilder();
+			builder.setErrorHandler(new DefaultHandler());
+			var document = builder.parse(new ByteArrayInputStream(source));
+			if (document.getDoctype() != null && document.getDoctype().getInternalSubset() != null)
+				return null;
+			var foreignObjects = document.getElementsByTagNameNS(SVG_NAMESPACE, "foreignObject");
+			boolean changed = false;
+			for (int i = foreignObjects.getLength() - 1; i >= 0; i--) {
+				Node foreignObject = foreignObjects.item(i);
+				Node parent = foreignObject.getParentNode();
+				if (!"switch".equals(parent.getLocalName()) || !SVG_NAMESPACE.equals(parent.getNamespaceURI()))
+					continue;
+				Node next = foreignObject.getNextSibling();
+				while (next != null && !(next instanceof Element))
+					next = next.getNextSibling();
+				if (next instanceof Element image && "image".equals(image.getLocalName())
+						&& SVG_NAMESPACE.equals(image.getNamespaceURI())
+						&& image.getAttributeNS(XLINK_NAMESPACE, "href").startsWith(EMBEDDED_PNG)) {
+					// Batik selects the foreignObject but cannot paint its XHTML. Keep the SVG's own PNG alternative.
+					parent.removeChild(foreignObject);
+					changed = true;
+				}
+			}
+			if (!changed)
+				return null;
+
+			var xml = new ByteArrayOutputStream();
+			var transformer = TransformerFactory.newDefaultInstance().newTransformer();
+			transformer.transform(new DOMSource(document), new StreamResult(xml));
+			return ImageIO.read(new ByteArrayInputStream(xml.toByteArray()));
+		} catch (SAXException e) {
+			return null;
+		} catch (ParserConfigurationException | TransformerException e) {
+			throw new IOException("Could not prepare SVG image " + file, e);
+		}
 	}
 
 	private static BufferedImage internalRead(File f) throws IOException {
