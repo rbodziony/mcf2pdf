@@ -14,8 +14,10 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.Vector;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
@@ -55,6 +57,7 @@ import net.sf.mcf2pdf.pagebuild.PageImage;
 import net.sf.mcf2pdf.pagebuild.PageImageBackground;
 import net.sf.mcf2pdf.pagebuild.PageNum;
 import net.sf.mcf2pdf.pagebuild.PageRenderContext;
+import net.sf.mcf2pdf.pagebuild.PageSvgArea;
 import net.sf.mcf2pdf.pagebuild.PageText;
 
 import org.apache.commons.io.IOUtils;
@@ -78,6 +81,9 @@ public class Mcf2FoConverter {
 	private final static Log log = LogFactory.getLog(Mcf2FoConverter.class);
 
 	private final List<McfProductCatalogue> productCatalogues = new ArrayList<>();
+
+	/** Products withdrawn by CEWE (<code>products/legacy</code>), used when no active definition exists. */
+	private final List<McfProductCatalogue> legacyProductCatalogues = new ArrayList<>();
 
 	private McfResourceScanner resources;
 
@@ -149,8 +155,9 @@ public class Mcf2FoConverter {
 		File productsDir = new File(resourcesDir, "products");
 		productCatalogues.addAll(scanForProducts(productsDir, McfProductCatalogue.CatalogueVersion.V6));
 		productCatalogues.addAll(scanForProducts(resourcesDir, McfProductCatalogue.CatalogueVersion.PRE_V6));
-		for (McfProductCatalogue legacy : scanForProducts(new File(productsDir, "legacy"),
-				McfProductCatalogue.CatalogueVersion.V6)) {
+		legacyProductCatalogues.addAll(scanForProducts(new File(productsDir, "legacy"),
+				McfProductCatalogue.CatalogueVersion.V6));
+		for (McfProductCatalogue legacy : legacyProductCatalogues) {
 			for (McfProductCatalogue active : productCatalogues) {
 				active.fillBindingMetadataFrom(legacy);
 			}
@@ -325,6 +332,10 @@ public class Mcf2FoConverter {
 		String product = book.getProductName();
 		if (product != null && product.startsWith("CAL")) {
 			convertCalendar(book, xslFoOut, maxPageNo, imageDir);
+			return;
+		}
+		if (albumType.isSinglePageProduct()) {
+			convertSinglePages(book, xslFoOut, maxPageNo, imageDir);
 			return;
 		}
 
@@ -540,6 +551,14 @@ public class Mcf2FoConverter {
 						PageCalendar.parse(calendarBook.getStartDateCalendarium()), calendarDateMonth, calendarLanguage,
 						legacyCalendarStyle)));
 			}
+			else if (calendarBook == null && albumType.isSinglePageProduct()
+					&& a.getContent() instanceof McfSvgCalendarImpl svg) {
+				if (PageSvgArea.hasSource(svg)) {
+					currentPage.addDrawable(wrap.apply(new PageSvgArea(svg)));
+				} else {
+					log.warn("SVG area on page " + a.getPage().getPageNr() + " has neither an SVG document nor a file; skipped");
+				}
+			}
 			else if (calendarBook != null && "calendariumarea".equalsIgnoreCase(a.getAreaType())
 					&& a.getContent() instanceof McfCalendarArea) {
 				McfCalendarArea calendarArea = (McfCalendarArea)a.getContent();
@@ -648,6 +667,106 @@ public class Mcf2FoConverter {
 
 		docBuilder.endFlow();
 		new XMLOutputter().output(docBuilder.createDocument(), xslFoOut);
+	}
+
+	/**
+	 * Converts a product whose page records are printed separately (folded cards,
+	 * playing cards): every record becomes one PDF page of its own size, without
+	 * spreads or binding. Records stored with a rotation (single-sided folded cards)
+	 * are turned upright, as the CEWE editor shows them, and emitted in production order.
+	 */
+	private void convertSinglePages(McfFotobook book, OutputStream xslFoOut, int maxPageNo, File imageDir)
+			throws IOException {
+		if (splitToA4 || splitPages || splitCover) {
+			log.warn("The options for A4 output, single pages and cover splitting are ignored for "
+					+ albumType.getProductClass() + " products; every page is already a separate PDF page");
+		}
+		List<McfPage> pages = new ArrayList<McfPage>();
+		for (McfPage p : book.getPages()) {
+			if (McfPage.CONTENT.matcher(p.getType()).matches()) {
+				pages.add(p);
+			}
+		}
+		pages = productionOrder(pages, albumType.getProductionNumbering());
+		if (maxPageNo >= 0) {
+			pages = pages.subList(0, Math.min(maxPageNo, pages.size()));
+		}
+		if (pages.isEmpty()) {
+			throw new IOException("No pages found for rendering");
+		}
+
+		XslFoDocumentBuilder docBuilder = new XslFoDocumentBuilder();
+		Set<String> masters = new HashSet<String>();
+		List<String> pageMasters = new ArrayList<String>();
+		for (McfPage p : pages) {
+			int widthPX = context.toPixel(p.getBundlesize().getWidth() / 10.0f);
+			int heightPX = context.toPixel(p.getBundlesize().getHeight() / 10.0f);
+			boolean sideways = quarterTurns(p.getRotation()) % 2 == 1;
+			String master = sideways ? "page" + heightPX + "x" + widthPX : "page" + widthPX + "x" + heightPX;
+			if (masters.add(master)) {
+				docBuilder.addPageMaster(master, sideways ? heightPX : widthPX, sideways ? widthPX : heightPX);
+			}
+			pageMasters.add(master);
+		}
+		tempImageDir.mkdirs();
+		warnForSvgDesignTemplates(pages);
+
+		for (int i = 0; i < pages.size(); i++) {
+			McfPage p = pages.get(i);
+			log.info("Rendering page " + p.getPageNr() + " (" + (i + 1) + " of " + pages.size() + ")...");
+			int widthPX = context.toPixel(p.getBundlesize().getWidth() / 10.0f);
+			int heightPX = context.toPixel(p.getBundlesize().getHeight() / 10.0f);
+			BitmapPageBuilder page = new BitmapPageBuilder(widthPX, heightPX, context, tempImageDir);
+			currentPage = page;
+			page.addDrawable(PageBackground.single(p.getBackgrounds()));
+			addAreaDrawables(p.getAreas());
+			BufferedImage image = PageBackground.rotateQuarterTurns(page.renderImage(), p.getRotation());
+			docBuilder.startFlow(pageMasters.get(i));
+			page.addImage(docBuilder, image);
+			docBuilder.endFlow();
+		}
+		new XMLOutputter().output(docBuilder.createDocument(), xslFoOut);
+	}
+
+	/**
+	 * Orders the records by <code>productionnumbering</code>, which gives the production
+	 * position (1-based) of each record in project order. Without a complete numbering
+	 * for these records the project order is kept.
+	 */
+	static List<McfPage> productionOrder(List<McfPage> pages, List<Integer> numbering) {
+		if (numbering.size() != pages.size() || !new HashSet<Integer>(numbering).equals(
+				java.util.stream.IntStream.rangeClosed(1, pages.size()).boxed().collect(java.util.stream.Collectors.toSet()))) {
+			return pages;
+		}
+		McfPage[] ordered = new McfPage[pages.size()];
+		for (int i = 0; i < pages.size(); i++) {
+			ordered[numbering.get(i) - 1] = pages.get(i);
+		}
+		return Arrays.asList(ordered);
+	}
+
+	/**
+	 * Card designs (<code>categories/SVGTemplates/...svg</code>) print a PDF that CEWE
+	 * downloads with the design; the add-ons only contain low resolution previews with
+	 * photo placeholders, so the design is left out and named in the log.
+	 */
+	private void warnForSvgDesignTemplates(List<McfPage> pages) {
+		Set<String> reported = new HashSet<String>();
+		for (McfPage p : pages) {
+			for (McfBackground bg : p.getBackgrounds()) {
+				String name = bg.getTemplateName();
+				if (name != null && name.startsWith("categories/SVGTemplates/")) {
+					String template = name.split(",", 2)[0];
+					if (reported.add(template)) {
+						log.warn("Design template " + template + " is not rendered; only its page content is exported");
+					}
+				}
+			}
+		}
+	}
+
+	private static int quarterTurns(int rotation) {
+		return ((rotation % 360) + 360) % 360 / 90;
 	}
 
 	static boolean calendarHolidaysEnabled(McfFotobook book) {
@@ -846,6 +965,13 @@ public class Mcf2FoConverter {
 			McfAlbumType atype = cat.getAlbumType(albumTypeName);
 			if (atype != null)
 				return atype;
+		}
+		for (McfProductCatalogue cat : legacyProductCatalogues) {
+			McfAlbumType atype = cat.getAlbumType(albumTypeName);
+			if (atype != null) {
+				log.info("Product " + albumTypeName + " is no longer offered by CEWE; using its definition from products/legacy");
+				return atype;
+			}
 		}
 
 		return null;

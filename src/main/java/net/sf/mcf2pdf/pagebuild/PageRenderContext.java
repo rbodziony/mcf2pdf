@@ -95,6 +95,10 @@ public final class PageRenderContext {
 		return resources.getCalendarResource(path);
 	}
 
+	public File getPlayingCardResource(String path) throws java.io.IOException {
+		return resources.getPlayingCardResource(path);
+	}
+
 	private static final Pattern PATTERN_FADING = Pattern.compile("fading_(.+)\\.svg", Pattern.CASE_INSENSITIVE);
 	private static final Pattern PATTERN_CLIPART = Pattern.compile("clipart_(.+)\\.svg", Pattern.CASE_INSENSITIVE);
 	private static final Pattern PATTERN_FOTOFRAME = 

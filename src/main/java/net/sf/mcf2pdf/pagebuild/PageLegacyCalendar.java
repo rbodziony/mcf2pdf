@@ -27,6 +27,7 @@ import net.sf.mcf2pdf.calendar.CalendarDateModel.CalendarMonth;
 import net.sf.mcf2pdf.calendar.LegacyCalendarStyle;
 import net.sf.mcf2pdf.calendar.LegacyCalendarSvg;
 import net.sf.mcf2pdf.calendar.QtCssCompat;
+import net.sf.mcf2pdf.mcfelements.McfArea;
 import net.sf.mcf2pdf.mcfelements.impl.McfSvgCalendarImpl;
 import net.sf.mcf2pdf.mcfelements.util.ImageUtil;
 
@@ -87,17 +88,23 @@ public final class PageLegacyCalendar implements PageDrawable {
         }
         if (style == LegacyCalendarStyle.CEWE5) css = QtCssCompat.emulateAdjacentSiblingQuirk(css);
         SVGDocument document = LegacyCalendarSvg.prepare(source, css, start, month, language, style);
+        return rasterize(document, svg.getArea(), context, offset, "legacy calendar SVG " + svg.getFileName());
+    }
+
+    /** Renders an SVG document to the size of its area, rotated like the area. */
+    static BufferedImage rasterize(SVGDocument document, McfArea area, PageRenderContext context, Point offset,
+            String description) throws IOException {
         Raster transcoder = new Raster(context);
-        transcoder.addTranscodingHint(ImageTranscoder.KEY_WIDTH, (float) context.toPixel(svg.getArea().getWidth() / 10f));
-        transcoder.addTranscodingHint(ImageTranscoder.KEY_HEIGHT, (float) context.toPixel(svg.getArea().getHeight() / 10f));
+        transcoder.addTranscodingHint(ImageTranscoder.KEY_WIDTH, (float) context.toPixel(area.getWidth() / 10f));
+        transcoder.addTranscodingHint(ImageTranscoder.KEY_HEIGHT, (float) context.toPixel(area.getHeight() / 10f));
         try {
             transcoder.transcode(new TranscoderInput(document), null);
         } catch (TranscoderException | RuntimeException e) {
-            throw new IOException("Cannot render legacy calendar SVG: " + svg.getFileName(), e);
+            throw new IOException("Cannot render " + description, e);
         }
         BufferedImage image = transcoder.image;
-        if (svg.getArea().getRotation() != 0) {
-            image = ImageUtil.rotateImage(image, (float) Math.toRadians(svg.getArea().getRotation()), offset);
+        if (area.getRotation() != 0) {
+            image = ImageUtil.rotateImage(image, (float) Math.toRadians(area.getRotation()), offset);
         }
         return image;
     }

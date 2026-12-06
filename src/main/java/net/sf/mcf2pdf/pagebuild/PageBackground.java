@@ -28,6 +28,9 @@ public class PageBackground implements PageDrawable {
 	/** Vertical spread (wall calendar): the first list is the top page, the second the bottom page. */
 	private boolean stacked;
 
+	/** One page printed on its own (cards): the background covers the whole page. */
+	private boolean single;
+
 	public PageBackground(List<? extends McfBackground> leftBg,
 			List<? extends McfBackground> rightBg) {
 		this.leftBg = leftBg;
@@ -38,6 +41,13 @@ public class PageBackground implements PageDrawable {
 			List<? extends McfBackground> bottomBg, boolean stacked) {
 		this(topBg, bottomBg);
 		this.stacked = stacked;
+	}
+
+	/** Background of a page that is printed on its own, without a facing page. */
+	public static PageBackground single(List<? extends McfBackground> bg) {
+		PageBackground result = new PageBackground(bg, java.util.Collections.<McfBackground>emptyList());
+		result.single = true;
+		return result;
 	}
 
 	@Override
@@ -63,7 +73,12 @@ public class PageBackground implements PageDrawable {
 
 		boolean legacyWhole = left != null && right != null && left.file != null && left.file.equals(right.file)
 				&& left.bg.getAlignment() == 0 && right.bg.getAlignment() == 0;
-		if (stacked) {
+		if (single) {
+			if (left != null) {
+				drawBackground(left, g2d, 0, 0, img.getWidth(), img.getHeight(), false, false);
+			}
+		}
+		else if (stacked) {
 			if (left != null) {
 				drawBackground(left, g2d, 0, 0, img.getWidth(), img.getHeight() / 2, false, false);
 			}
@@ -216,7 +231,7 @@ public class PageBackground implements PageDrawable {
 	}
 
 	/** Rotates clockwise by multiples of 90 degrees; any other value is ignored like CEWE does. */
-	static BufferedImage rotateQuarterTurns(BufferedImage image, int rotation) {
+	public static BufferedImage rotateQuarterTurns(BufferedImage image, int rotation) {
 		int r = ((rotation % 360) + 360) % 360;
 		if (r % 90 != 0 || r == 0) {
 			return image;

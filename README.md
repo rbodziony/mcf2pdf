@@ -53,6 +53,18 @@ use `%LOCALAPPDATA%\CEWE\hps`, older versions `C:\ProgramData\hps`. Examples:
     mcf2pdf -i "C:\Program Files\CEWE\CEWE Fotoswiat" -e "<CEWE 6.4.3 installation>\Resources\photofun" calendar.mcf out.pdf
     mcf2pdf -i "<CEWE 5.x installation>" -e "<CEWE 6.4.3 installation>\Resources\photofun" calendar.mcf out-cewe5.pdf
 
+Folded cards (CEWE product class `card`, e.g. `EC201S10`) and playing cards
+(class `playing_card`, e.g. `PLC53`) are exported page by page: every page of
+the project becomes one PDF page of its own size, without spreads or binding
+shadow. Pages that CEWE stores rotated, like both sides of a single-sided folded
+card, are turned upright as the CEWE editor shows them and follow the product's
+production order (for `EC201S10`: front, then back). Playing card faces are
+rendered from the SVG stored in the project. `-1`, `-o` and `-a` do not apply
+to these products and are ignored with a warning. Products CEWE no longer offers
+are read from `Resources/products/legacy` of the `-i` installation. SVG card
+designs (`categories/SVGTemplates/...`) are not rendered, because only
+low-resolution previews of them are installed; the log names each one.
+
 The generated PDFs are NOT, and will never be, a 100% representation of the
 designed photobook. Also, they do NOT include bleed margins (especially not for 
 the cover pages) and such things, and they use the RGB color model, not the CMYK 

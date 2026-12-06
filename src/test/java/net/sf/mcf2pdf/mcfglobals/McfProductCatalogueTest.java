@@ -139,6 +139,45 @@ public class McfProductCatalogueTest {
         assertEquals(120, active.getAlbumType("ALB15").getBleedMarginCover());
     }
 
+    @Test
+    public void readsProductClassAndProductionNumbering() throws Exception {
+        McfProductCatalogue catalogue = readProducts("""
+                <product name="EC201S10" class="card" binding="calendar_simplex">
+                  <productionnumbering> 2, 1 </productionnumbering>
+                </product>
+                <product name="PLC53" class="playing_card" binding="calendar_simplex"/>
+                <product name="CUP14" class="simple_gift" binding="calendar_simplex"/>
+                <product name="BAD" class="card"><productionnumbering>2,x</productionnumbering></product>
+                """);
+
+        McfAlbumType card = catalogue.getAlbumType("EC201S10");
+        assertEquals("card", card.getProductClass());
+        assertEquals(List.of(2, 1), card.getProductionNumbering());
+        assertTrue(card.isSinglePageProduct());
+        assertTrue(catalogue.getAlbumType("PLC53").isSinglePageProduct());
+        assertTrue(catalogue.getAlbumType("PLC53").getProductionNumbering().isEmpty());
+        assertFalse(catalogue.getAlbumType("CUP14").isSinglePageProduct());
+        assertTrue(catalogue.getAlbumType("BAD").getProductionNumbering().isEmpty());
+    }
+
+    @Test
+    public void fillsMissingProductClassFromLegacy() throws Exception {
+        McfProductCatalogue active = readProducts("""
+                <product name="EC251C5" binding="calendar_simplex"/>
+                <product name="PLC53" class="playing_card" binding="calendar_simplex"/>
+                """);
+        McfProductCatalogue legacy = readProducts("""
+                <product name="EC251C5" class="card" binding="calendar_simplex"><productionnumbering>2,1</productionnumbering></product>
+                <product name="PLC53" class="card" binding="calendar_simplex"/>
+                """);
+
+        active.fillBindingMetadataFrom(legacy);
+
+        assertEquals("card", active.getAlbumType("EC251C5").getProductClass());
+        assertEquals(List.of(2, 1), active.getAlbumType("EC251C5").getProductionNumbering());
+        assertEquals("playing_card", active.getAlbumType("PLC53").getProductClass());
+    }
+
     private static McfProductCatalogue readProducts(String body) throws IOException, SAXException {
         byte[] xml = ("<description>" + body + "</description>").getBytes(StandardCharsets.UTF_8);
         return McfProductCatalogue.read(new ByteArrayInputStream(xml), McfProductCatalogue.CatalogueVersion.V6);

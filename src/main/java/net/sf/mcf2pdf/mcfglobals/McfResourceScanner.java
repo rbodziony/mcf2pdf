@@ -92,6 +92,26 @@ public class McfResourceScanner {
 		return null;
 	}
 
+	/**
+	 * Resolves an SVG file of a playing card area (<code>SVG_IMAGE fileName</code>), which
+	 * CEWE stores relative to <code>photofun/SVGPlayingCards</code>.
+	 */
+	public File getPlayingCardResource(String relativePath) throws IOException {
+		if (relativePath == null || relativePath.trim().isEmpty()) return null;
+		String path = relativePath.replace('\\', '/');
+		if (path.startsWith("/") || path.contains("..") || path.contains(":")) {
+			throw new IOException("Invalid playing card resource path: " + relativePath);
+		}
+		for (int i = scanDirs.size() - 1; i >= 0; i--) {
+			for (String prefix : new String[] { "SVGPlayingCards/", "photofun/SVGPlayingCards/",
+					"Resources/photofun/SVGPlayingCards/" }) {
+				File candidate = new File(scanDirs.get(i), prefix + path);
+				if (candidate.isFile()) return candidate;
+			}
+		}
+		return null;
+	}
+
 	public File getCalendarEventsFile() {
 		for (int i = scanDirs.size() - 1; i >= 0; i--) {
 			File file = new File(scanDirs.get(i), "calendarEvents.xml");

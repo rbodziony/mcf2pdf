@@ -34,4 +34,12 @@ public interface McfPage {
 
 	public String getType();
 
+	/**
+	 * The rotation of the page record in degrees (<code>rotation</code> attribute), as
+	 * stored by CEWE for single-sided folded cards; 0 if absent.
+	 */
+	public default int getRotation() {
+		return 0;
+	}
+
 }

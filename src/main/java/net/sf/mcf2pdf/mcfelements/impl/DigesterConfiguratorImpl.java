@@ -135,13 +135,19 @@ public class DigesterConfiguratorImpl implements DigesterConfigurator {
 		DigesterUtil.addSetProperties(digester, "fotobook/page/area/svg", Arrays.asList(
 				new String[] { "cssSheet", "cssSheet" },
 				new String[] { "customCssSheet", "customCssSheet" }));
-		digester.addBeanPropertySetter("fotobook/page/area/svg/svg_image_calendar/svgDocument", "svgDocument");
-		digester.addCallMethod("fotobook/page/area/svg/svg_image", "setFileName", 1);
-		digester.addCallParam("fotobook/page/area/svg/svg_image", 0, "fileName");
-		digester.addCallMethod("fotobook/page/area/svg/svg_image_calendar/cssSheetTitleIdMap", "setStandardSheet", 1);
-		digester.addCallParam("fotobook/page/area/svg/svg_image_calendar/cssSheetTitleIdMap", 0, "StandardSheet");
-		digester.addCallMethod("fotobook/page/area/svg/svg_image/cssSheetTitleIdMap", "setStandardSheet", 1);
-		digester.addCallParam("fotobook/page/area/svg/svg_image/cssSheetTitleIdMap", 0, "StandardSheet");
+		// CEWE 8 writes the same elements in upper case (e.g. playing card faces).
+		for (String[] names : new String[][] { { "svg_image_calendar", "svg_image" },
+				{ "SVG_IMAGE_CALENDAR", "SVG_IMAGE" } }) {
+			String embedded = "fotobook/page/area/svg/" + names[0];
+			String file = "fotobook/page/area/svg/" + names[1];
+			digester.addBeanPropertySetter(embedded + "/svgDocument", "svgDocument");
+			digester.addCallMethod(file, "setFileName", 1);
+			digester.addCallParam(file, 0, "fileName");
+			digester.addCallMethod(embedded + "/cssSheetTitleIdMap", "setStandardSheet", 1);
+			digester.addCallParam(embedded + "/cssSheetTitleIdMap", 0, "StandardSheet");
+			digester.addCallMethod(file + "/cssSheetTitleIdMap", "setStandardSheet", 1);
+			digester.addCallParam(file + "/cssSheetTitleIdMap", 0, "StandardSheet");
+		}
 		digester.addSetNext("fotobook/page/area/svg", "setContent");
 		digester.addSetTop("fotobook/page/area/svg", "setArea");
 
