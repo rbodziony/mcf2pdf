@@ -14,6 +14,7 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.Writer;
 import java.text.AttributedCharacterIterator;
+import java.text.AttributedString;
 import java.util.List;
 import java.util.Vector;
 import java.util.regex.Matcher;
@@ -51,6 +52,13 @@ public class PageText implements PageDrawable {
 
 	private static final String BR_TAG = "<br />";
 
+	private static final Pattern DUPLICATE_STYLE = Pattern.compile("style=\"([^\"]*)\"\\s+style=\"([^\"]*)\"");
+
+	private static final Pattern QT_LIST_INDENT = Pattern.compile("-qt-list-indent:\\s*([0-9]+)");
+
+	/** Indent per list level in CEWE text units; Qt's default indent width is 40. */
+	private static final int LIST_INDENT = 40;
+
 	private McfText text;
 
 	private List<FormattedTextParagraph> paras;
@@ -82,6 +90,9 @@ public class PageText implements PageDrawable {
 		htmlText = htmlText.replaceAll("[\\r\\n]+[ \t]+(?=<)", "");
 		htmlText = htmlText.replaceAll("\\n", "");
 		htmlText = htmlText.replaceAll("\\r", "");
+		// Qt writes list items with two style attributes (character format, then
+		// block format); HTML parsers keep only the first, so merge them.
+		htmlText = DUPLICATE_STYLE.matcher(htmlText).replaceAll("style=\"$1;$2\"");
 		log.debug("processing html" +htmlText);
 		paras = new Vector<FormattedTextParagraph>();
 		Document doc = Jsoup.parse(htmlText);
@@ -108,6 +119,10 @@ public class PageText implements PageDrawable {
 			setTableMargins(tablestyle);
 		}
 		for (Element block : body.first().children()) {
+			if (isList(block)) {
+				addList(block, 1);
+				continue;
+			}
 			Elements paragraphs = block.select("p");
 			if (paragraphs.isEmpty() && !block.select("span").isEmpty())
 				addInlineParagraph(block, new FormattedTextParagraph());
@@ -158,13 +173,106 @@ public class PageText implements PageDrawable {
 					if (paragraph.isEmpty())
 						paragraph.addText(createFormattedText(" ", paragraphStyle + ";" + spanStyle));
 					paras.add(paragraph);
-					paragraph = paragraph.createEmptyCopy();
+					FormattedTextParagraph next = paragraph.createEmptyCopy();
+					paragraph.setSpaceAfter(0);
+					paragraph = next;
 				} else {
 					paragraph = appendInlineText(inline, paragraph, spanStyle, paragraphStyle);
 				}
 			}
 		}
 		return paragraph;
+	}
+
+	private static boolean isList(Element element) {
+		return "ul".equals(element.tagName()) || "ol".equals(element.tagName());
+	}
+
+	/**
+	 * Adds every list item as its own paragraph with a marker and a hanging
+	 * indent of {@value #LIST_INDENT} units per level, like the Qt rich text
+	 * written by CEWE. The item style gives the font; its margins become the
+	 * space around the paragraph.
+	 */
+	private void addList(Element list, int level) {
+		Matcher qtIndent = QT_LIST_INDENT.matcher(list.attr("style"));
+		int indentLevel = qtIndent.find() ? Math.max(level, Integer.parseInt(qtIndent.group(1))) : level;
+		String type = cssValue(list.attr("style"), "list-style-type");
+		boolean ordered = "ol".equals(list.tagName());
+		int number = 1;
+		try {
+			if (!list.attr("start").isEmpty())
+				number = Integer.parseInt(list.attr("start").trim());
+		} catch (NumberFormatException e) {
+			// keep 1
+		}
+		for (Element item : list.children()) {
+			if (!"li".equals(item.tagName()))
+				continue;
+			String style = item.attr("style");
+			String fontStyle = style.replaceAll("(?i)margin-[a-z]+\\s*:[^;]*;?", "");
+			FormattedTextParagraph paragraph = new FormattedTextParagraph();
+			paragraph.setBullet(listMarker(ordered, type, number++));
+			paragraph.setIndent(LIST_INDENT * indentLevel);
+			paragraph.setSpaceBefore(cssPixels(cssValue(style, "margin-top")));
+			paragraph.setSpaceAfter(cssPixels(cssValue(style, "margin-bottom")));
+			Element content = item.clone();
+			for (Element nested : content.children()) {
+				if (isList(nested))
+					nested.remove();
+			}
+			int previousParagraphCount = paras.size();
+			FormattedTextParagraph last = appendInlineText(content, paragraph, fontStyle, fontStyle);
+			if (!last.isEmpty() || paras.size() == previousParagraphCount)
+				paras.add(last);
+			for (Element nested : item.children()) {
+				if (isList(nested))
+					addList(nested, indentLevel + 1);
+			}
+		}
+	}
+
+	private static String listMarker(boolean ordered, String type, int number) {
+		if (type == null)
+			type = ordered ? "decimal" : "disc";
+		switch (type) {
+		case "circle":
+			return "\u25e6";
+		case "square":
+			return "\u25aa";
+		case "lower-alpha":
+			return number >= 1 && number <= 26 ? (char) ('a' + number - 1) + "." : number + ".";
+		case "upper-alpha":
+			return number >= 1 && number <= 26 ? (char) ('A' + number - 1) + "." : number + ".";
+		case "decimal":
+			return number + ".";
+		default:
+			return ordered ? number + "." : "\u2022";
+		}
+	}
+
+	private static String cssValue(String css, String name) {
+		for (String pair : css.split(";")) {
+			int colon = pair.indexOf(':');
+			if (colon > 0 && pair.substring(0, colon).trim().equalsIgnoreCase(name))
+				return pair.substring(colon + 1).trim();
+		}
+		return null;
+	}
+
+	private static float cssPixels(String value) {
+		if (value == null || !value.matches("[0-9.]+px"))
+			return 0;
+		return Float.parseFloat(value.substring(0, value.length() - 2));
+	}
+
+	/** Draws the list marker so that it ends one space before the item text. */
+	private static void drawBullet(String bullet, AttributedCharacterIterator paragraph, FontRenderContext frc,
+			Graphics2D graphics, float textX, int minX, float baseline) {
+		paragraph.first();
+		AttributedString marker = new AttributedString(bullet + " ", paragraph.getAttributes());
+		TextLayout layout = new TextLayout(marker.getIterator(), frc);
+		layout.draw(graphics, Math.max(minX, textX - layout.getAdvance()), baseline);
 	}
 
 	@Override
@@ -242,8 +350,10 @@ public class PageText implements PageDrawable {
 
 		int marginLeftPX = cssToPixel(context, marginLeft);
 		int marginRightPX = cssToPixel(context, marginRight);
-		float breakWidth = rc.width - marginRightPX - marginLeftPX;
-		float drawPosY = curY;
+		int indentPX = cssToPixel(context, para.getIndent());
+		float breakWidth = rc.width - marginRightPX - marginLeftPX - indentPX;
+		float drawPosY = curY + cssToPixel(context, para.getSpaceBefore());
+		boolean firstLine = true;
 
 		lineMeasurer.setPosition(paragraphStart);
 
@@ -273,12 +383,18 @@ public class PageText implements PageDrawable {
 						- layout.getAdvance();
 				drawPosX += rc.x ;
 			}
+			drawPosX += para.getAlignment() == Alignment.CENTER ? indentPX / 2.0f : indentPX;
 
 			drawPosY += layout.getAscent() + cssToPixel(context, para.getMarginTop());
 			layout.draw(graphics, drawPosX, drawPosY);
+			if (firstLine && para.getBullet() != null) {
+				drawBullet(para.getBullet(), paragraph, frc, graphics, drawPosX, rc.x, drawPosY);
+			}
+			firstLine = false;
 			// TODO read margines from top bottom paragrapsh
 			drawPosY += layout.getDescent() + layout.getLeading() + cssToPixel(context, para.getMarginBottom());
 		}
+		drawPosY += cssToPixel(context, para.getSpaceAfter());
 
 		return (int)drawPosY;
 	}

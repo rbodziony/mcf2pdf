@@ -77,6 +77,79 @@ public class PageTextTest {
 	}
 
 	@Test
+	public void listItemsBecomeBulletedParagraphsWithTheirOwnStyle() {
+		// Qt writes list items with two style attributes: font first, block margins second
+		String item = "<li style=\" font-size:14pt;%s\" style=\" margin-top:0px; margin-bottom:12px;\">";
+		McfTextImpl text = new McfTextImpl();
+		text.setHtmlContent("<body style=\" font-family:'Serif'; font-size:10pt; font-weight:400;\">"
+				+ "<p>Title</p>"
+				+ "<ul style=\"margin-left: 0px; -qt-list-indent: 1;\">"
+				+ item.formatted(" font-weight:700;") + "<span>1768</span><span style=\" font-weight:400;\"> first</span></li>"
+				+ item.formatted("") + "<span style=\" font-weight:700;\">1770</span><span> second</span></li>"
+				+ "</ul>"
+				+ "<ol style=\"-qt-list-indent: 1;\">" + item.formatted("") + "<span>numbered</span></li></ol>"
+				+ "</body>");
+
+		var paragraphs = new PageText(text).getParas();
+		Assert.assertEquals(4, paragraphs.size());
+		Assert.assertNull(paragraphs.get(0).getBullet());
+
+		FormattedTextParagraph first = paragraphs.get(1);
+		Assert.assertEquals("•", first.getBullet());
+		Assert.assertEquals(40f, first.getIndent(), 0f);
+		Assert.assertEquals(12f, first.getSpaceAfter(), 0f);
+		Assert.assertEquals("1768", first.getTexts().get(0).getText());
+		Assert.assertEquals(14f, first.getTexts().get(0).getFontSize(), 0f);
+		Assert.assertTrue(first.getTexts().get(0).isBold());
+		Assert.assertEquals(" first", first.getTexts().get(1).getText());
+		Assert.assertFalse(first.getTexts().get(1).isBold());
+		Assert.assertEquals(0f, first.getMarginBottom(), 0f);
+
+		FormattedTextParagraph second = paragraphs.get(2);
+		Assert.assertEquals("1770", second.getTexts().get(0).getText());
+		Assert.assertTrue(second.getTexts().get(0).isBold());
+		Assert.assertFalse(second.getTexts().get(1).isBold());
+		Assert.assertEquals("1.", paragraphs.get(3).getBullet());
+	}
+
+	@Test
+	public void bulletedParagraphIsIndentedWhenDrawn() throws Exception {
+		McfTextImpl text = new McfTextImpl();
+		text.setHtmlContent("<body style=\" font-family:'Dialog'; font-size:20pt;\">"
+				+ "<ul style=\"-qt-list-indent: 1;\"><li style=\" font-size:20pt;\"><span>IIII IIII IIII IIII IIII IIII</span></li></ul></body>");
+		McfAreaImpl area = new McfAreaImpl();
+		area.setWidth(600);
+		area.setHeight(400);
+		text.setArea(area);
+		PageRenderContext context = new PageRenderContext(100, 1.0, new McfResourceScanner(Collections.emptyList()), null);
+		BufferedImage image = new PageText(text).renderAsBitmap(context, new Point(0, 0), 0, 0);
+		int indent = PageText.cssToPixel(context, 40);
+		boolean bulletBeforeIndent = false;
+		for (int y = 0; y < image.getHeight(); y++) {
+			for (int x = 0; x < image.getWidth(); x++) {
+				if ((image.getRGB(x, y) >>> 24) > 128) {
+					bulletBeforeIndent |= x < indent;
+				}
+			}
+		}
+		Assert.assertTrue("bullet drawn left of the item text", bulletBeforeIndent);
+		// continuation lines start at the indent, not at the left edge
+		int lastInkRow = -1;
+		int lastRowMinX = Integer.MAX_VALUE;
+		for (int y = 0; y < image.getHeight(); y++) {
+			for (int x = 0; x < image.getWidth(); x++) {
+				if ((image.getRGB(x, y) >>> 24) > 128) {
+					if (y != lastInkRow) {
+						lastInkRow = y;
+						lastRowMinX = x;
+					}
+				}
+			}
+		}
+		Assert.assertTrue("wrapped line starts at " + lastRowMinX, lastRowMinX >= indent);
+	}
+
+	@Test
 	public void test_004SpanNoParagraph() throws Exception {
 		McfTextImpl text = new McfTextImpl();
 		text.setHtmlContent(
