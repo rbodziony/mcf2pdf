@@ -194,15 +194,20 @@ public class PageBackground implements PageDrawable {
 				(int)Math.round(pageW * scale), (int)Math.round(pageH * scale) };
 	}
 
-	/** Bleed of the product around one page; the cover has its own value. */
+	/**
+	 * Bleed around an interior page. Cover backgrounds are fitted to the cover
+	 * size of the project, which already contains the wrap: measured against
+	 * CEWE 8.1.3 views of ALB29, ALB15 and ALB35 covers, their placement has no
+	 * additional bleed (<code>bleedmargincover</code> is not applied).
+	 */
 	private static int bleedPixels(Resolved r, PageRenderContext context) {
 		McfAlbumType albumType = context.getAlbumType();
-		if (albumType == null) {
+		String type = r.bg.getPage() == null ? null : r.bg.getPage().getType();
+		boolean interior = type != null && (McfPage.CONTENT.matcher(type).matches() || McfPage.EMPTY.matcher(type).matches());
+		if (albumType == null || !interior) {
 			return 0;
 		}
-		String type = r.bg.getPage() == null ? null : r.bg.getPage().getType();
-		boolean cover = type != null && McfPage.FULLCOVER.matcher(type).matches();
-		return context.toPixel((cover ? albumType.getBleedMarginCover() : albumType.getBleedMargin()) / 10.0f);
+		return context.toPixel(albumType.getBleedMargin() / 10.0f);
 	}
 
 	/** hue and fading exist as a pair only on multicolor backgrounds; -1 means not multicolor. */
