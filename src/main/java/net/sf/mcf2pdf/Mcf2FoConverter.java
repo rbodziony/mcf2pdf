@@ -3,6 +3,7 @@
  *******************************************************************************/
 package net.sf.mcf2pdf;
 
+import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.FileInputStream;
@@ -11,10 +12,10 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
+import java.util.OptionalInt;
 import java.util.Vector;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
@@ -76,7 +77,7 @@ public class Mcf2FoConverter {
 
 	private final static Log log = LogFactory.getLog(Mcf2FoConverter.class);
 
-	private Set<McfProductCatalogue> productCatalogues = new HashSet<McfProductCatalogue>();
+	private final List<McfProductCatalogue> productCatalogues = new ArrayList<>();
 
 	private McfResourceScanner resources;
 
@@ -137,7 +138,7 @@ public class Mcf2FoConverter {
 			List<File> extraResourceDirs) throws IOException, SAXException {
 		this.tempImageDir = tempImageDir;
 
-		// get all products - scan ALL XML files in Resources for fotobookdefinitions
+		// Legacy definitions supplement the products recognized by the active installation.
 		File resourcesDir = new File(mcfInstallDir, "Resources");
 		if (!resourcesDir.isDirectory()) {
 			throw new IOException("MCF Resources Directory " + resourcesDir.getAbsolutePath() + " does not exist");
@@ -145,10 +146,14 @@ public class Mcf2FoConverter {
 		calendarResourcesDirectory = resourcesDir;
 		legacyCalendarStyle = LegacyCalendarStyle.fromResources(resourcesDir);
 
-		scanForProducts(resourcesDir, McfProductCatalogue.CatalogueVersion.PRE_V6);
 		File productsDir = new File(resourcesDir, "products");
-		if (productsDir.isDirectory()) {
-			scanForProducts(productsDir, McfProductCatalogue.CatalogueVersion.V6);
+		productCatalogues.addAll(scanForProducts(productsDir, McfProductCatalogue.CatalogueVersion.V6));
+		productCatalogues.addAll(scanForProducts(resourcesDir, McfProductCatalogue.CatalogueVersion.PRE_V6));
+		for (McfProductCatalogue legacy : scanForProducts(new File(productsDir, "legacy"),
+				McfProductCatalogue.CatalogueVersion.V6)) {
+			for (McfProductCatalogue active : productCatalogues) {
+				active.fillBindingMetadataFrom(legacy);
+			}
 		}
 
 		// search all resources
@@ -331,14 +336,18 @@ public class Mcf2FoConverter {
 		int coverPageHeightPX = -1;
 		int pageWidthPX = -1;
 		int pageHeightPX = -1;
+		McfBundlesize coverSize = null;
+		McfBundlesize spreadSize = null;
 		
 		for (McfPage p : book.getPages()) {
 			if (McfPage.FULLCOVER.matcher(p.getType()).matches() && coverPageWidthPX == -1 && coverPageHeightPX == -1) {
-				coverPageWidthPX = context.toPixel(p.getBundlesize().getWidth() / 10.0f);
-				coverPageHeightPX = context.toPixel(p.getBundlesize().getHeight() / 10.0f);
+				coverSize = p.getBundlesize();
+				coverPageWidthPX = context.toPixel(coverSize.getWidth() / 10.0f);
+				coverPageHeightPX = context.toPixel(coverSize.getHeight() / 10.0f);
 			} else if (McfPage.CONTENT.matcher(p.getType()).matches()&& pageWidthPX == -1 && pageHeightPX == -1 ) {
-				pageWidthPX = context.toPixel(p.getBundlesize().getWidth() / 10.0f);
-				pageHeightPX = context.toPixel(p.getBundlesize().getHeight() / 10.0f);
+				spreadSize = p.getBundlesize();
+				pageWidthPX = context.toPixel(spreadSize.getWidth() / 10.0f);
+				pageHeightPX = context.toPixel(spreadSize.getHeight() / 10.0f);
 			}
 			if (coverPageWidthPX != -1 && coverPageHeightPX != -1 && pageWidthPX != -1 && pageHeightPX != -1) {
 				break;
@@ -359,16 +368,14 @@ public class Mcf2FoConverter {
 		int singlePageW = pageWidthPX / 2;
 
 		// cover split: back cover | spine | front cover
-		int spinePX = 0;
-		int coverPartW = coverPageWidthPX;
+		CoverSplit coverSplit = null;
+		int coverOutW = coverPageWidthPX;
 		if (splitCover && coverPageWidthPX > 0) {
-			spinePX = computeSpineWidthPX(book, coverPageWidthPX, singlePageW);
-			coverPartW = (coverPageWidthPX - spinePX) / 2;
-			boolean partLandscape = coverPartW > coverPageHeightPX;
-			a4CoverW = partLandscape ? a4LongPX : a4ShortPX;
-			a4CoverH = partLandscape ? a4ShortPX : a4LongPX;
+			coverSplit = computeCoverSplit(book, coverSize, spreadSize, coverPageWidthPX, coverPageHeightPX, singlePageW);
+			coverOutW = coverSplit.outputWidth(coverPageWidthPX);
+			a4CoverW = coverSplit.landscape() ? a4LongPX : a4ShortPX;
+			a4CoverH = coverSplit.landscape() ? a4ShortPX : a4LongPX;
 		}
-		int coverOutW = splitCover ? coverPartW : coverPageWidthPX;
 
 		if (splitToA4) {
 			docBuilder.addPageMaster("cover", a4CoverW, a4CoverH);
@@ -409,12 +416,11 @@ public class Mcf2FoConverter {
 			processDoublePage(leftCover, rightCover, imageDir, false, false,
 					book, coverPageWidthPX, coverPageHeightPX);
 			docBuilder.startFlow("cover");
-			if (splitCover) {
+			if (coverSplit != null) {
 				// front cover first, back cover is added after the last page
 				BufferedImage cover = coverBuilder.renderImage();
-				backCover = cover.getSubimage(0, 0, coverPartW, cover.getHeight());
-				coverBuilder.addImage(docBuilder,
-						cover.getSubimage(cover.getWidth() - coverPartW, 0, coverPartW, cover.getHeight()));
+				backCover = cropCover(cover, 0, coverSplit.backEnd(), coverOutW);
+				coverBuilder.addImage(docBuilder, cropCover(cover, coverSplit.frontStart(), cover.getWidth(), coverOutW));
 			} else {
 				coverBuilder.addToDocumentBuilder(docBuilder);
 			}
@@ -437,6 +443,10 @@ public class Mcf2FoConverter {
 		}
 
 		// now, process pages as a pair
+		// CEWE shows ALB72 layflat spreads without a fold shadow. Its cover
+		// still has a separate spine; this setting applies to the interior only.
+		boolean unshadedLayflat = "ALB72".equals(albumType.getName()) && albumType.hasUnshadedPhotoPaperSurrounding();
+		boolean drawBinding = binding && !split && !unshadedLayflat;
 		docBuilder.startFlow("default");
 		log.debug("Starting rendering of " + normalPages.size() + " pages");
 		for (int i = 0; i < normalPages.size(); i += 2) {
@@ -451,7 +461,7 @@ public class Mcf2FoConverter {
 				spread.setOutputPage(singlePageW, pageHeightPX, true, isPrintable(left), isPrintable(right));
 			}
 			currentPage = spread;
-			processDoublePage(left, right, imageDir, binding && !split, pageNum, book, pageWidthPX, pageHeightPX);
+			processDoublePage(left, right, imageDir, drawBinding, pageNum, book, pageWidthPX, pageHeightPX);
 			currentPage.addToDocumentBuilder(docBuilder);
 		}
 
@@ -701,6 +711,63 @@ public class Mcf2FoConverter {
 	/** Cover wrap of most CEWE hardcover products (<code>coverextrahorizontal="40"</code>), in mm. */
 	private static final float DEFAULT_COVER_WRAP_MM = 4f;
 
+	private record CoverSplit(int backEnd, int frontStart, boolean landscape) {
+		int outputWidth(int coverWidth) {
+			return Math.max(backEnd, coverWidth - frontStart);
+		}
+	}
+
+	private CoverSplit computeCoverSplit(McfFotobook book, McfBundlesize cover, McfBundlesize spread,
+			int coverWidthPX, int coverHeightPX, int singlePageWidthPX) {
+		if (spread != null && spread.getWidth() > 0) {
+			OptionalInt wrap = albumType.getDeclaredCoverExtraHorizontal();
+			int extraWidth = cover.getWidth() - spread.getWidth();
+			if (wrap.isPresent() && wrap.getAsInt() >= 0) {
+				int spine = extraWidth - 2 * wrap.getAsInt();
+				if (spine >= 0 && spine <= cover.getWidth() / 3) {
+					return coverSplitInMillimeters(cover, spine);
+				}
+			} else if (extraWidth >= 0) {
+				int pageCount = (int) book.getPages().stream().filter(p -> McfPage.CONTENT.matcher(p.getType()).matches()).count();
+				OptionalInt spine = albumType.getDeclaredSpineWidth(pageCount);
+				boolean stapledWithoutExtraWidth = extraWidth == 0 && "stapled".equalsIgnoreCase(albumType.getPageBinding());
+				if (spine.orElse(-1) == 0 || (spine.isEmpty() && stapledWithoutExtraWidth)) {
+					return coverSplitInMillimeters(cover, 0);
+				}
+			}
+		}
+		int spinePX = estimateSpineWidthPX(book, coverWidthPX, singlePageWidthPX);
+		int partWidth = (coverWidthPX - spinePX) / 2;
+		return new CoverSplit(partWidth, coverWidthPX - partWidth, partWidth > coverHeightPX);
+	}
+
+	private CoverSplit coverSplitInMillimeters(McfBundlesize cover, int spineTenthsOfMillimeter) {
+		float width = (cover.getWidth() - spineTenthsOfMillimeter) / 20.0f;
+		float frontStart = (cover.getWidth() + spineTenthsOfMillimeter) / 20.0f;
+		return new CoverSplit(context.toPixel(width), context.toPixel(frontStart),
+				width > cover.getHeight() / 10.0f);
+	}
+
+	private static BufferedImage cropCover(BufferedImage cover, int start, int end, int outputWidth) {
+		BufferedImage crop = cover.getSubimage(start, 0, end - start, cover.getHeight());
+		if (crop.getWidth() == outputWidth) {
+			return crop;
+		}
+		// Pixel rounding can make one crop a column shorter. Extend its outer edge,
+		// preserving all source columns and leaving the fold edge at the crop boundary.
+		BufferedImage padded = new BufferedImage(outputWidth, crop.getHeight(), BufferedImage.TYPE_INT_ARGB);
+		boolean back = start == 0;
+		int padding = outputWidth - crop.getWidth();
+		int edge = back ? 0 : crop.getWidth() - 1;
+		int paddingStart = back ? 0 : crop.getWidth();
+		Graphics2D g = padded.createGraphics();
+		g.drawImage(crop, back ? padding : 0, 0, null);
+		g.drawImage(crop, paddingStart, 0, paddingStart + padding, crop.getHeight(),
+				edge, 0, edge + 1, crop.getHeight(), null);
+		g.dispose();
+		return padded;
+	}
+
 	/**
 	 * Computes the spine width of the cover. The cover consists of back cover,
 	 * spine and front cover. Sources, in this order:
@@ -715,7 +782,7 @@ public class Mcf2FoConverter {
 	 * <li>otherwise everything between two album pages is treated as spine.</li>
 	 * </ol>
 	 */
-	private int computeSpineWidthPX(McfFotobook book, int coverWidthPX, int singlePageWidthPX) {
+	private int estimateSpineWidthPX(McfFotobook book, int coverWidthPX, int singlePageWidthPX) {
 		int extraPX = context.toPixel(albumType.getCoverExtraHorizontal() / 10.0f);
 		int spinePX = coverWidthPX - 2 * (singlePageWidthPX + extraPX);
 		if (extraPX > 0 && isPlausibleSpine(spinePX, coverWidthPX)) {
@@ -784,8 +851,14 @@ public class Mcf2FoConverter {
 		return null;
 	}
 
-	private void scanForProducts(File productsDir, McfProductCatalogue.CatalogueVersion version) {
-		for (File f : productsDir.listFiles((FilenameFilter)FileFilterUtils.suffixFileFilter(".xml"))) {
+	private List<McfProductCatalogue> scanForProducts(File productsDir, McfProductCatalogue.CatalogueVersion version) {
+		List<McfProductCatalogue> catalogues = new ArrayList<>();
+		File[] files = productsDir.listFiles((FilenameFilter)FileFilterUtils.suffixFileFilter(".xml"));
+		if (files == null) {
+			return catalogues;
+		}
+		Arrays.sort(files);
+		for (File f : files) {
 			// try to read, fail is ok!
 			FileInputStream fis = null;
 			try {
@@ -794,7 +867,7 @@ public class Mcf2FoConverter {
 				McfProductCatalogue cat = McfProductCatalogue.read(fis, version);
 				if (cat != null && !cat.isEmpty()) {
 					log.debug("Adding product catalogue found in " + f);
-					productCatalogues.add(cat);
+					catalogues.add(cat);
 				}
 			}
 			catch (Exception e) {
@@ -803,6 +876,7 @@ public class Mcf2FoConverter {
 				IOUtils.closeQuietly(fis);
 			}
 		}
+		return catalogues;
 	}
 
 }
