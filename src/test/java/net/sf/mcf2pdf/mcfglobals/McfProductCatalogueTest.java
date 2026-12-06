@@ -120,6 +120,25 @@ public class McfProductCatalogueTest {
         assertNull(active.getAlbumType("ALB72_old"));
     }
 
+    @Test
+    public void fillsMissingBleedFromLegacyButKeepsDeclaredBleed() throws Exception {
+        McfProductCatalogue active = readProducts("""
+                <product name="ALB29" binding="booklet"><usablesize width="2050" height="2050"/></product>
+                <product name="ALB15" binding="hardcover" bleedmargin="0" bleedmargincover="120"/>
+                """);
+        McfProductCatalogue legacy = readProducts("""
+                <product name="ALB29" binding="booklet" bleedmargin="50" bleedmargincover="50"/>
+                <product name="ALB15" binding="hardcover" bleedmargin="50" bleedmargincover="50"/>
+                """);
+
+        active.fillBindingMetadataFrom(legacy);
+
+        assertEquals(50, active.getAlbumType("ALB29").getBleedMargin());
+        assertEquals(50, active.getAlbumType("ALB29").getBleedMarginCover());
+        assertEquals(0, active.getAlbumType("ALB15").getBleedMargin());
+        assertEquals(120, active.getAlbumType("ALB15").getBleedMarginCover());
+    }
+
     private static McfProductCatalogue readProducts(String body) throws IOException, SAXException {
         byte[] xml = ("<description>" + body + "</description>").getBytes(StandardCharsets.UTF_8);
         return McfProductCatalogue.read(new ByteArrayInputStream(xml), McfProductCatalogue.CatalogueVersion.V6);

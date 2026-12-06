@@ -41,6 +41,11 @@ public class McfAlbumTypeImpl implements McfAlbumType {
 
 	private boolean unshadedPhotoPaperSurrounding;
 	
+	// active catalogues of CEWE 8 omit the bleed of some products; it is then taken from products/legacy
+	private boolean bleedMarginDeclared;
+
+	private boolean bleedMarginCoverDeclared;
+
 	private Map<Integer, Integer> spineWidths = new HashMap<Integer, Integer>();
 	
 	@Override
@@ -130,6 +135,7 @@ public class McfAlbumTypeImpl implements McfAlbumType {
 
 	public void setBleedMargin(int bleedMargin) {
 		this.bleedMargin = bleedMargin;
+		this.bleedMarginDeclared = true;
 	}
 
 	public void setNormalPageHorizontalClamp(int normalPageHorizontalClamp) {
@@ -146,6 +152,7 @@ public class McfAlbumTypeImpl implements McfAlbumType {
 
 	public void setBleedMarginCover(int bleedMarginCover) {
 		this.bleedMarginCover = bleedMarginCover;
+		this.bleedMarginCoverDeclared = true;
 	}
 
 	public void setCoverExtraVertical(int coverExtraVertical) {
@@ -199,6 +206,14 @@ public class McfAlbumTypeImpl implements McfAlbumType {
 			coverExtraHorizontal = legacy.coverExtraHorizontal;
 		}
 		legacy.spineWidths.forEach(spineWidths::putIfAbsent);
+		if (!bleedMarginDeclared && legacy.bleedMarginDeclared) {
+			bleedMargin = legacy.bleedMargin;
+			bleedMarginDeclared = true;
+		}
+		if (!bleedMarginCoverDeclared && legacy.bleedMarginCoverDeclared) {
+			bleedMarginCover = legacy.bleedMarginCover;
+			bleedMarginCoverDeclared = true;
+		}
 	}
 
 	private static boolean conflict(String active, String legacy) {
