@@ -26,14 +26,63 @@ public class FormattedTextParagraph {
 	private Alignment alignment = Alignment.LEFT;
 	
 	private List<FormattedText> texts = new Vector<FormattedText>();
-	
+
+	/** List marker drawn before the first line, or <code>null</code>. */
+	private String bullet;
+
+	// in CEWE text units (1/10 mm), applied once per paragraph
+	private float indent;
+
+	private float spaceBefore;
+
+	private float spaceAfter;
+
 	public FormattedTextParagraph() {
 	}
-	
+
+	/**
+	 * Creates the paragraph continuing this one after a line break: same
+	 * alignment, indent and space after, without list marker and space before.
+	 */
 	public FormattedTextParagraph createEmptyCopy() {
 		FormattedTextParagraph result = new FormattedTextParagraph();
 		result.alignment = alignment;
+		result.indent = indent;
+		result.spaceAfter = spaceAfter;
 		return result;
+	}
+
+	public String getBullet() {
+		return bullet;
+	}
+
+	public void setBullet(String bullet) {
+		this.bullet = bullet;
+	}
+
+	/** Left indent of all lines, in CEWE text units (1/10 mm). */
+	public float getIndent() {
+		return indent;
+	}
+
+	public void setIndent(float indent) {
+		this.indent = indent;
+	}
+
+	public float getSpaceBefore() {
+		return spaceBefore;
+	}
+
+	public void setSpaceBefore(float spaceBefore) {
+		this.spaceBefore = spaceBefore;
+	}
+
+	public float getSpaceAfter() {
+		return spaceAfter;
+	}
+
+	public void setSpaceAfter(float spaceAfter) {
+		this.spaceAfter = spaceAfter;
 	}
 
 	public void addText(FormattedText text) {

@@ -1,6 +1,6 @@
 # mcf2pdf Converter for Mein CEWE Fotobuch (My CEWE Photobook) files to PDF
 
-Latest Release: Version **0.9.4**
+Latest Release: Version **0.9.5**
 
 
 Initial Author: Florian Albrecht
@@ -154,7 +154,7 @@ Options are placed before the input file, e.g.
 | `-n <page>` | Render only up to the given page number, e.g. to test settings quickly. |
 | `-f <name>` | Select the MCF entry if an `.mcfx` file contains more than one. |
 | `-c <dir>` | Additional CEWE resources (`hps` directory), e.g. `C:\Users\<user>\AppData\Local\CEWE\hps`. Without it, chosen by the version of the `-i` installation (see above). |
-| `-e <dir>` | Additional resource directory (repeatable), e.g. an older installation's `Resources/photofun` with legacy calendar templates. Installed resources take precedence. |
+| `-e <dir>` | Additional resource directory (repeatable), e.g. an older installation's `Resources/photofun` with album backgrounds, clipart or calendar templates. Installed resources take precedence. |
 | `-t <dir>` | Temporary directory of the MCF software (set by the startup script). |
 | `-i <dir>` | Installation directory of the MCF software (set by the startup script). |
 | `-w <dir>` | Working directory for temporary images (default `<USER_HOME>/.mcf2pdf`). |
@@ -165,6 +165,17 @@ Options are placed before the input file, e.g.
 Without `-1`, `-a` and `-o`, each PDF page is a double page in the original
 size of the photobook, and the whole cover (back, spine and front) is the first
 page. Enter `mcf2pdf -h` to list all options.
+
+With `-o`, the cover dimensions come from the project. The installed product
+catalogue supplies the horizontal cover wrap when available, including geometry
+from a matching definition in `Resources/products/legacy`. A booklet cover
+with a zero-width spine is split at the fold. At an odd raster width, the
+shorter crop gets an extra pixel at its outer edge so the two PDF pages have
+equal dimensions.
+
+For `ALB72` layflat albums, the binding shadow is omitted when the installed
+CEWE catalogue specifies an unshaded photographic-paper preview for the
+interior. `-b` omits the shadow for other albums as well.
 
 ## Automated builds and releases
 

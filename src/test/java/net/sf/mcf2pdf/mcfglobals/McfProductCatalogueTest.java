@@ -9,6 +9,7 @@ import org.mockito.Mockito;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import javax.xml.parsers.SAXParser;
 import org.xml.sax.SAXException;
@@ -77,6 +78,71 @@ public class McfProductCatalogueTest {
         assertTrue(result);
     }
 
+    @Test
+    public void fillsOnlyMissingBindingMetadataForTheSameProduct() throws Exception {
+        McfProductCatalogue active = readProducts("""
+                <product name="ALB29" binding="booklet" coverextrahorizontal="0">
+                  <usablesize width="2050" height="2050"/>
+                  <spines><spine pages="26" width="0"/></spines>
+                </product>
+                <product name="ALB72" binding="hardcover" pageBinding="layflat">
+                  <surroundings><surrounding type="photopaperbook" pageType="FullCover, NormalPage"/></surroundings>
+                </product>
+                <product name="ALB15" binding="hardcover" pageBinding="glue">
+                  <surroundings><surrounding type="book" pageType="FullCover, NormalPage" hasbindingshade="true"/></surroundings>
+                </product>
+                """);
+        McfProductCatalogue legacy = readProducts("""
+                <product name="ALB29" binding="booklet" pageBinding="stapled" coverextrahorizontal="40">
+                  <usablesize width="2100" height="2100"/>
+                  <spines><spine pages="26" width="9"/><spine pages="34" width="0"/><spine pages="42"/></spines>
+                </product>
+                <product name="ALB72" binding="hardcover" pageBinding="glue" coverextrahorizontal="40"/>
+                <product name="ALB15" binding="booklet" coverextrahorizontal="0"/>
+                <product name="ALB72_old" binding="hardcover" coverextrahorizontal="40"/>
+                """);
+
+        active.fillBindingMetadataFrom(legacy);
+
+        McfAlbumType booklet = active.getAlbumType("ALB29");
+        assertEquals("booklet", booklet.getBinding());
+        assertEquals("stapled", booklet.getPageBinding());
+        assertEquals(0, booklet.getDeclaredCoverExtraHorizontal().getAsInt());
+        assertEquals(0, booklet.getDeclaredSpineWidth(26).getAsInt());
+        assertEquals(0, booklet.getDeclaredSpineWidth(34).getAsInt());
+        assertTrue(booklet.getDeclaredSpineWidth(42).isEmpty());
+        assertEquals(2050, booklet.getUsableWidth());
+        assertEquals("layflat", active.getAlbumType("ALB72").getPageBinding());
+        assertTrue(active.getAlbumType("ALB72").hasUnshadedPhotoPaperSurrounding());
+        assertFalse(active.getAlbumType("ALB15").hasUnshadedPhotoPaperSurrounding());
+        assertTrue(active.getAlbumType("ALB72").getDeclaredCoverExtraHorizontal().isEmpty());
+        assertTrue(active.getAlbumType("ALB15").getDeclaredCoverExtraHorizontal().isEmpty());
+        assertNull(active.getAlbumType("ALB72_old"));
+    }
+
+    @Test
+    public void fillsMissingBleedFromLegacyButKeepsDeclaredBleed() throws Exception {
+        McfProductCatalogue active = readProducts("""
+                <product name="ALB29" binding="booklet"><usablesize width="2050" height="2050"/></product>
+                <product name="ALB15" binding="hardcover" bleedmargin="0" bleedmargincover="120"/>
+                """);
+        McfProductCatalogue legacy = readProducts("""
+                <product name="ALB29" binding="booklet" bleedmargin="50" bleedmargincover="50"/>
+                <product name="ALB15" binding="hardcover" bleedmargin="50" bleedmargincover="50"/>
+                """);
+
+        active.fillBindingMetadataFrom(legacy);
+
+        assertEquals(50, active.getAlbumType("ALB29").getBleedMargin());
+        assertEquals(50, active.getAlbumType("ALB29").getBleedMarginCover());
+        assertEquals(0, active.getAlbumType("ALB15").getBleedMargin());
+        assertEquals(120, active.getAlbumType("ALB15").getBleedMarginCover());
+    }
+
+    private static McfProductCatalogue readProducts(String body) throws IOException, SAXException {
+        byte[] xml = ("<description>" + body + "</description>").getBytes(StandardCharsets.UTF_8);
+        return McfProductCatalogue.read(new ByteArrayInputStream(xml), McfProductCatalogue.CatalogueVersion.V6);
+    }
 
 
 }

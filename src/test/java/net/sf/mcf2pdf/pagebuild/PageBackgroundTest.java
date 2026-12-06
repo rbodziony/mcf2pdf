@@ -163,6 +163,20 @@ public class PageBackgroundTest {
     }
 
     @Test
+    public void testSpreadCropIncludesBleedAndShowsOnlyTheTrimmedPage() {
+        // ALB29 flower background 319: 1024x731 image, 205 mm pages, 5 mm bleed (units 1/10 mm).
+        // CEWE fits the image to the spread including bleed, 420 x 215 mm, and the
+        // trimmed pages show the inner 410 x 205 mm, continuous across the fold.
+        int[] left = PageBackground.computeSourceRect(1024, 731, 2050, 2050, 50, 1, false);
+        int[] right = PageBackground.computeSourceRect(1024, 731, 2050, 2050, 50, 3, true);
+
+        Assert.assertArrayEquals(new int[] { 12, 115, 500, 500 }, left);
+        Assert.assertArrayEquals(new int[] { 512, 115, 500, 500 }, right);
+        Assert.assertArrayEquals(PageBackground.computeSourceRect(1024, 731, 2050, 2050, 1, false),
+                PageBackground.computeSourceRect(1024, 731, 2050, 2050, 0, 1, false));
+    }
+
+    @Test
     public void testBackgroundImplDefaultsMeanNotMulticolor() {
         net.sf.mcf2pdf.mcfelements.impl.McfBackgroundImpl bg = new net.sf.mcf2pdf.mcfelements.impl.McfBackgroundImpl();
 

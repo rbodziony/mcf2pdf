@@ -36,4 +36,14 @@ public class McfProductCatalogueImpl extends McfProductCatalogue {
 		return albumTypes.isEmpty();
 	}
 
+	@Override
+	public void fillBindingMetadataFrom(McfProductCatalogue legacy) {
+		for (McfAlbumType album : albumTypes) {
+			if (album instanceof McfAlbumTypeImpl active && album.getName() != null
+					&& legacy.getAlbumType(album.getName()) instanceof McfAlbumTypeImpl fallback) {
+				active.fillBindingMetadataFrom(fallback);
+			}
+		}
+	}
+
 }

@@ -14,6 +14,7 @@ import java.util.List;
 import net.sf.mcf2pdf.mcfelements.McfBackground;
 import net.sf.mcf2pdf.mcfelements.McfPage;
 import net.sf.mcf2pdf.mcfelements.util.ImageUtil;
+import net.sf.mcf2pdf.mcfglobals.McfAlbumType;
 
 
 public class PageBackground implements PageDrawable {
@@ -77,10 +78,12 @@ public class PageBackground implements PageDrawable {
 		}
 		else {
 			if (left != null) {
-				drawBackground(left, g2d, 0, 0, img.getWidth() / 2, img.getHeight(), true, false);
+				drawBackground(left, g2d, 0, 0, img.getWidth() / 2, img.getHeight(), bleedPixels(left, context),
+						true, false);
 			}
 			if (right != null) {
-				drawBackground(right, g2d, img.getWidth() / 2, 0, img.getWidth() / 2, img.getHeight(), true, true);
+				drawBackground(right, g2d, img.getWidth() / 2, 0, img.getWidth() / 2, img.getHeight(),
+						bleedPixels(right, context), true, true);
 			}
 		}
 
@@ -89,6 +92,11 @@ public class PageBackground implements PageDrawable {
 	}
 
 	private void drawBackground(Resolved r, Graphics2D g2d, int x, int y, int width, int height,
+			boolean useAlignment, boolean rightPage) throws IOException {
+		drawBackground(r, g2d, x, y, width, height, 0, useAlignment, rightPage);
+	}
+
+	private void drawBackground(Resolved r, Graphics2D g2d, int x, int y, int width, int height, int bleed,
 			boolean useAlignment, boolean rightPage) throws IOException {
 		if (r.file == null) {
 			g2d.setColor(r.bg.getPage().getFotobook().getFlyleafColor());
@@ -105,7 +113,7 @@ public class PageBackground implements PageDrawable {
 		}
 
 		int[] src = useAlignment
-				? computeSourceRect(img.getWidth(), img.getHeight(), width, height, r.bg.getAlignment(), rightPage)
+				? computeSourceRect(img.getWidth(), img.getHeight(), width, height, bleed, r.bg.getAlignment(), rightPage)
 				: computeCenterCover(img.getWidth(), img.getHeight(), width, height);
 
 		g2d.drawImage(img, x, y, x + width, y + height, src[0], src[1], src[0] + src[2], src[1] + src[3], null);
@@ -130,30 +138,76 @@ public class PageBackground implements PageDrawable {
 		return new int[] { sx, sy, (int)(tgtW / scale), (int)(tgtH / scale) };
 	}
 
+	/** Same as {@link #computeSourceRect(int, int, int, int, int, int, boolean)} without bleed. */
+	static int[] computeSourceRect(int imgW, int imgH, int pageW, int pageH, int alignment, boolean rightPage) {
+		return computeSourceRect(imgW, imgH, pageW, pageH, 0, alignment, rightPage);
+	}
+
 	/**
-	 * CEWE crops the image to the aspect ratio of the whole spread and shows the left, centre or right half of
-	 * that crop on a page. Alignment 4 (automatic) is left for the left page and right for the right page, 0 or
-	 * unknown values are treated as centre.
+	 * Placement of a spread background as in CEWE 8.1.3
+	 * (<code>CWGraphicsBackground::clippedBackgroundRect</code>): the image is
+	 * centre-cropped to the aspect ratio of the whole spread including the bleed
+	 * on all sides. A page including its bleed takes the left, centre or right part
+	 * of that crop, from its top edge. Only the trimmed page is returned, so the
+	 * left and right page join at the fold. Alignment 4 (automatic) is left for the
+	 * left page and right for the right page; 0 or unknown values are treated as centre.
 	 *
+	 * @param pageW Trimmed page width, in any unit.
+	 * @param pageH Trimmed page height, in the same unit.
+	 * @param bleed Bleed on each side of the page, in the same unit.
 	 * @return {sx, sy, sw, sh} in image pixels
 	 */
-	static int[] computeSourceRect(int imgW, int imgH, int pageW, int pageH, int alignment, boolean rightPage) {
-		int[] spread = computeCenterCover(imgW, imgH, pageW * 2, pageH);
+	static int[] computeSourceRect(int imgW, int imgH, int pageW, int pageH, int bleed, int alignment,
+			boolean rightPage) {
+		double availW = 2.0 * pageW + 2.0 * bleed;
+		double availH = pageH + 2.0 * bleed;
+		double availRatio = availW / availH;
+		int cropW;
+		int cropH;
+		if (availRatio <= imgW / (double)imgH) {
+			cropW = (int)(imgH * availRatio);
+			cropH = imgH;
+		}
+		else {
+			cropW = imgW;
+			cropH = (int)(imgW / availRatio);
+		}
+		int visibleX = imgW / 2 - cropW / 2;
+		int visibleY = imgH / 2 - cropH / 2;
+		double scale = cropW / availW;
+		double pageWithBleedW = (pageW + 2.0 * bleed) * scale;
 		int effective = alignment == 4 ? (rightPage ? 3 : 1) : alignment;
-		int halfW = spread[2] / 2;
-		int sx;
+		double offset;
 		switch (effective) {
 		case 1:
-			sx = spread[0];
+			offset = 0;
 			break;
 		case 3:
-			sx = spread[0] + spread[2] - halfW;
+			offset = cropW - pageWithBleedW;
 			break;
 		default:
-			sx = spread[0] + (spread[2] - halfW) / 2;
+			offset = (cropW - pageWithBleedW) / 2;
 			break;
 		}
-		return new int[] { sx, spread[1], halfW, spread[3] };
+		double inset = bleed * scale;
+		return new int[] { (int)Math.round(visibleX + offset + inset), (int)Math.round(visibleY + inset),
+				(int)Math.round(pageW * scale), (int)Math.round(pageH * scale) };
+	}
+
+	/**
+	 * Bleed around an interior page. Cover backgrounds are fitted to the cover
+	 * size of the project, which already contains the wrap: measured against
+	 * CEWE 8.1.3 views of ALB29, ALB15 and ALB35 covers, their placement has no
+	 * additional bleed (<code>bleedmargincover</code> is not applied).
+	 */
+	private static int bleedPixels(Resolved r, PageRenderContext context) {
+		McfAlbumType albumType = context.getAlbumType();
+		String type = r.bg.getPage() == null ? null : r.bg.getPage().getType();
+		boolean interior = type != null && (McfPage.CONTENT.matcher(type).matches() || McfPage.EMPTY.matcher(type).matches());
+		if (albumType == null || !interior) {
+			return 0;
+		}
+		return context.toPixel(albumType.getBleedMargin() / 10.0f);
 	}
 
 	/** hue and fading exist as a pair only on multicolor backgrounds; -1 means not multicolor. */

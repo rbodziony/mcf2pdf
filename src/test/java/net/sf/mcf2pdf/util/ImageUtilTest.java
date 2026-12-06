@@ -9,18 +9,24 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.Base64;
 import java.util.zip.CRC32;
 import java.util.zip.Deflater;
 import javax.imageio.ImageIO;
 import java.util.Map;
 import org.junit.Assert;
 import org.junit.Ignore;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 import javax.imageio.IIOException;
 
 import net.sf.mcf2pdf.mcfelements.util.ImageUtil;
 
 public class ImageUtilTest {
+
+	@Rule
+	public TemporaryFolder tmp = new TemporaryFolder();
 
 	@Test
 	@Ignore("Currently disabled as no longer used by CEWE?!")
@@ -55,6 +61,44 @@ public class ImageUtilTest {
 	public void testSVGShouldwork() throws Exception {
 		BufferedImage res = ImageUtil.readImage(new File("./src/test/resources/test.svg"));
 		Assert.assertNotNull(res);
+	}
+
+	@Test
+	public void svgUsesTheEmbeddedPngWhenForeignObjectCannotRender() throws IOException {
+		BufferedImage label = new BufferedImage(10, 10, BufferedImage.TYPE_INT_RGB);
+		var graphics = label.createGraphics();
+		graphics.setColor(Color.BLUE);
+		graphics.fillRect(0, 0, 10, 10);
+		graphics.dispose();
+		var png = new ByteArrayOutputStream();
+		ImageIO.write(label, "png", png);
+		String data = Base64.getEncoder().encodeToString(png.toByteArray());
+		File file = tmp.newFile("diagram.svg");
+		Files.writeString(file.toPath(), """
+				<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+				<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+				     width="40" height="20" viewBox="0 0 40 20">
+				  <rect width="40" height="20" fill="#ff0000"/>
+				  <g transform="translate(15 5)">
+				    <switch>
+				      <foreignObject requiredFeatures="http://www.w3.org/TR/SVG11/feature#Extensibility"
+				                     width="10" height="10">
+				        <div xmlns="http://www.w3.org/1999/xhtml">Label</div>
+				      </foreignObject>
+				      <image width="10" height="10" xlink:href="data:image/png;base64,%s"/>
+				    </switch>
+				  </g>
+				  <switch>
+				    <rect width="5" height="5" fill="#00ff00"/>
+				    <image width="5" height="5" xlink:href="data:image/png;base64,%s"/>
+				  </switch>
+				</svg>
+				""".formatted(data, data));
+
+		BufferedImage image = ImageUtil.readImage(file);
+		Assert.assertEquals(Color.BLUE.getRGB(), image.getRGB(20, 10));
+		Assert.assertEquals(Color.RED.getRGB(), image.getRGB(30, 10));
+		Assert.assertEquals(Color.GREEN.getRGB(), image.getRGB(2, 2));
 	}
 
 	@Test

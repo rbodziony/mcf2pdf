@@ -7,8 +7,10 @@
  *******************************************************************************/
 package net.sf.mcf2pdf.mcfglobals.impl;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.OptionalInt;
 
 import net.sf.mcf2pdf.mcfglobals.McfAlbumType;
 
@@ -31,8 +33,19 @@ public class McfAlbumTypeImpl implements McfAlbumType {
 	
 	private int coverExtraVertical;
 	
-	private int coverExtraHorizontal;
+	private Integer coverExtraHorizontal;
+
+	private String binding;
+
+	private String pageBinding;
+
+	private boolean unshadedPhotoPaperSurrounding;
 	
+	// active catalogues of CEWE 8 omit the bleed of some products; it is then taken from products/legacy
+	private boolean bleedMarginDeclared;
+
+	private boolean bleedMarginCoverDeclared;
+
 	private Map<Integer, Integer> spineWidths = new HashMap<Integer, Integer>();
 	
 	@Override
@@ -78,16 +91,38 @@ public class McfAlbumTypeImpl implements McfAlbumType {
 
 	@Override
 	public int getCoverExtraHorizontal() {
-		return coverExtraHorizontal;
+		return getDeclaredCoverExtraHorizontal().orElse(0);
 	}
 	
 	@Override
 	public int getSpineWidth(int normalPageCount) {
-		Integer key = Integer.valueOf(normalPageCount);
-		if (!spineWidths.containsKey(key))
-			return 0;
-		
-		return spineWidths.get(key).intValue();
+		return getDeclaredSpineWidth(normalPageCount).orElse(0);
+	}
+
+	@Override
+	public String getBinding() {
+		return binding;
+	}
+
+	@Override
+	public String getPageBinding() {
+		return pageBinding;
+	}
+
+	@Override
+	public boolean hasUnshadedPhotoPaperSurrounding() {
+		return unshadedPhotoPaperSurrounding;
+	}
+
+	@Override
+	public OptionalInt getDeclaredCoverExtraHorizontal() {
+		return coverExtraHorizontal == null ? OptionalInt.empty() : OptionalInt.of(coverExtraHorizontal);
+	}
+
+	@Override
+	public OptionalInt getDeclaredSpineWidth(int normalPageCount) {
+		Integer width = spineWidths.get(normalPageCount);
+		return width == null ? OptionalInt.empty() : OptionalInt.of(width);
 	}
 
 	public void setName(String name) {
@@ -100,6 +135,7 @@ public class McfAlbumTypeImpl implements McfAlbumType {
 
 	public void setBleedMargin(int bleedMargin) {
 		this.bleedMargin = bleedMargin;
+		this.bleedMarginDeclared = true;
 	}
 
 	public void setNormalPageHorizontalClamp(int normalPageHorizontalClamp) {
@@ -116,6 +152,7 @@ public class McfAlbumTypeImpl implements McfAlbumType {
 
 	public void setBleedMarginCover(int bleedMarginCover) {
 		this.bleedMarginCover = bleedMarginCover;
+		this.bleedMarginCoverDeclared = true;
 	}
 
 	public void setCoverExtraVertical(int coverExtraVertical) {
@@ -125,9 +162,63 @@ public class McfAlbumTypeImpl implements McfAlbumType {
 	public void setCoverExtraHorizontal(int coverExtraHorizontal) {
 		this.coverExtraHorizontal = coverExtraHorizontal;
 	}
+
+	public void setBinding(String binding) {
+		this.binding = binding.trim();
+	}
+
+	public void setPageBinding(String pageBinding) {
+		this.pageBinding = pageBinding.trim();
+	}
+
+	public void readSurrounding(String type, String pageTypes, String bindingShade) {
+		if (pageTypes != null && Arrays.asList(pageTypes.trim().split("\\s*,\\s*")).contains("NormalPage")) {
+			unshadedPhotoPaperSurrounding = "photopaperbook".equals(type)
+					&& (bindingShade == null || "false".equalsIgnoreCase(bindingShade.trim()));
+		}
+	}
 	
 	public void addSpine(int pageCount, int width) {
 		spineWidths.put(pageCount, width);
+	}
+
+	public void addSpine(String pageCount, String width) {
+		if (pageCount != null && width != null) {
+			try {
+				addSpine(Integer.parseInt(pageCount.trim()), Integer.parseInt(width.trim()));
+			} catch (NumberFormatException e) {
+				// An incomplete spine entry supplies no width.
+			}
+		}
+	}
+
+	void fillBindingMetadataFrom(McfAlbumTypeImpl legacy) {
+		if (conflict(binding, legacy.binding) || conflict(pageBinding, legacy.pageBinding)) {
+			return;
+		}
+		if (binding == null || binding.isEmpty()) {
+			binding = legacy.binding;
+		}
+		if (pageBinding == null || pageBinding.isEmpty()) {
+			pageBinding = legacy.pageBinding;
+		}
+		if (coverExtraHorizontal == null) {
+			coverExtraHorizontal = legacy.coverExtraHorizontal;
+		}
+		legacy.spineWidths.forEach(spineWidths::putIfAbsent);
+		if (!bleedMarginDeclared && legacy.bleedMarginDeclared) {
+			bleedMargin = legacy.bleedMargin;
+			bleedMarginDeclared = true;
+		}
+		if (!bleedMarginCoverDeclared && legacy.bleedMarginCoverDeclared) {
+			bleedMarginCover = legacy.bleedMarginCover;
+			bleedMarginCoverDeclared = true;
+		}
+	}
+
+	private static boolean conflict(String active, String legacy) {
+		return active != null && !active.isEmpty() && legacy != null && !legacy.isEmpty()
+				&& !active.equalsIgnoreCase(legacy);
 	}
 	
 }

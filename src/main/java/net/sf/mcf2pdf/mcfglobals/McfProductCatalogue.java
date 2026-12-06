@@ -32,6 +32,9 @@ public abstract class McfProductCatalogue {
 
 	public abstract boolean isEmpty();
 
+	/** Fill missing binding geometry from matching legacy products. */
+	public abstract void fillBindingMetadataFrom(McfProductCatalogue legacy);
+
 	public static McfProductCatalogue read(InputStream in, CatalogueVersion version) throws IOException, SAXException {
 		if (version == CatalogueVersion.V6) {
 			return readV6(in);
@@ -43,10 +46,7 @@ public abstract class McfProductCatalogue {
 		digester.addObjectCreate("fotobookdefinitions/album", McfAlbumTypeImpl.class);
 		DigesterUtil.addSetProperties(digester, "fotobookdefinitions/album", getAlbumSpecialAttributes());
 		DigesterUtil.addSetProperties(digester, "fotobookdefinitions/album/usablesize", getUsableSizeAttributes());
-		digester.addCallMethod("fotobookdefinitions/album/spines/spine", "addSpine", 2,
-				new String[] { Integer.class.getName(), Integer.class.getName() });
-		digester.addCallParam("fotobookdefinitions/album/spines/spine", 0, "pages");
-		digester.addCallParam("fotobookdefinitions/album/spines/spine", 1, "width");
+		addSpineRules(digester, "fotobookdefinitions/album/spines/spine");
 		digester.addSetNext("fotobookdefinitions/album", "addAlbumType");
 
 		return digester.parse(in);
@@ -58,13 +58,21 @@ public abstract class McfProductCatalogue {
 		digester.addObjectCreate("description/product", McfAlbumTypeImpl.class);
 		DigesterUtil.addSetProperties(digester, "description/product", getAlbumSpecialAttributes());
 		DigesterUtil.addSetProperties(digester, "description/product/usablesize", getUsableSizeAttributes());
-		digester.addCallMethod("description/product/spines/spine", "addSpine", 2,
-				new String[] { Integer.class.getName(), Integer.class.getName() });
-		digester.addCallParam("description/product/spines/spine", 0, "pages");
-		digester.addCallParam("description/product/spines/spine", 1, "width");
+		String surrounding = "description/product/surroundings/surrounding";
+		digester.addCallMethod(surrounding, "readSurrounding", 3);
+		digester.addCallParam(surrounding, 0, "type");
+		digester.addCallParam(surrounding, 1, "pageType");
+		digester.addCallParam(surrounding, 2, "hasbindingshade");
+		addSpineRules(digester, "description/product/spines/spine");
 		digester.addSetNext("description/product", "addAlbumType");
 
 		return digester.parse(in);
+	}
+
+	private static void addSpineRules(Digester digester, String path) {
+		digester.addCallMethod(path, "addSpine", 2);
+		digester.addCallParam(path, 0, "pages");
+		digester.addCallParam(path, 1, "width");
 	}
 
 	private static List<String[]> getAlbumSpecialAttributes() {
