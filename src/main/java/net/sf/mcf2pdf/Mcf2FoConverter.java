@@ -16,6 +16,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.Vector;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 
 import net.sf.mcf2pdf.mcfelements.McfArea;
@@ -47,6 +48,8 @@ import net.sf.mcf2pdf.pagebuild.PageBinding;
 import net.sf.mcf2pdf.pagebuild.PageCalendar;
 import net.sf.mcf2pdf.pagebuild.PageBuilder;
 import net.sf.mcf2pdf.pagebuild.PageClipart;
+import net.sf.mcf2pdf.pagebuild.PageDrawable;
+import net.sf.mcf2pdf.pagebuild.PageHalfClip;
 import net.sf.mcf2pdf.pagebuild.PageImage;
 import net.sf.mcf2pdf.pagebuild.PageImageBackground;
 import net.sf.mcf2pdf.pagebuild.PageNum;
@@ -481,7 +484,14 @@ public class Mcf2FoConverter {
 		if (rightPage != null)
 			areas.addAll(rightPage.getAreas());
 
-		addAreaDrawables(areas);
+		// Next to a flyleaf only one half is printed. Areas of either record may
+		// cross the fold; keep their printed part and leave the flyleaf clear.
+		UnaryOperator<PageDrawable> printedHalf = UnaryOperator.identity();
+		if (leftPage != null && rightPage != null && isPrintable(leftPage) != isPrintable(rightPage)) {
+			boolean keepRight = isPrintable(rightPage);
+			printedHalf = d -> new PageHalfClip(d, keepRight);
+		}
+		addAreaDrawables(areas, printedHalf);
 
 		if (addPageNum) {
 			currentPage.addDrawable(new PageNum(book, leftPage, "left", pageWidth, pageHeight));
@@ -494,27 +504,31 @@ public class Mcf2FoConverter {
 	}
 
 	private void addAreaDrawables(List<? extends McfArea> areas) {
+		addAreaDrawables(areas, UnaryOperator.identity());
+	}
+
+	private void addAreaDrawables(List<? extends McfArea> areas, UnaryOperator<PageDrawable> wrap) {
 		for (McfArea a : areas) {
 			if (McfArea.IMAGEBACKGROUNDAREA.matcher(a.getAreaType()).matches()) {
-				currentPage.addDrawable(new PageImageBackground((McfImageBackground)a.getContent(), calendarBook != null));
+				currentPage.addDrawable(wrap.apply(new PageImageBackground((McfImageBackground)a.getContent(), calendarBook != null)));
 			}
 			else if (McfArea.IMAGEAREA.matcher(a.getAreaType()).matches()) {
-				currentPage.addDrawable(new PageImage((McfImage)a.getContent()));
+				currentPage.addDrawable(wrap.apply(new PageImage((McfImage)a.getContent())));
 			}
 			else if (McfArea.CLIPARTAREA.matcher(a.getAreaType()).matches()) {
-				currentPage.addDrawable(new PageClipart((McfClipart)a.getContent()));
+				currentPage.addDrawable(wrap.apply(new PageClipart((McfClipart)a.getContent())));
 			}
 			else if (McfArea.TEXTAREA.matcher(a.getAreaType()).matches()) {
-				currentPage.addDrawable(new PageText((McfText)a.getContent()));
+				currentPage.addDrawable(wrap.apply(new PageText((McfText)a.getContent())));
 			}
 			else if (McfArea.SPINETEXTAREA.matcher(a.getAreaType()).matches()) {
-				currentPage.addDrawable(new PageText((McfText)a.getContent()));
+				currentPage.addDrawable(wrap.apply(new PageText((McfText)a.getContent())));
 			}
 			else if (calendarBook != null && a.getContent() instanceof McfSvgCalendarImpl) {
-				currentPage.addDrawable(new PageLegacyCalendar(
+				currentPage.addDrawable(wrap.apply(new PageLegacyCalendar(
 						(McfSvgCalendarImpl) a.getContent(),
 						PageCalendar.parse(calendarBook.getStartDateCalendarium()), calendarDateMonth, calendarLanguage,
-						legacyCalendarStyle));
+						legacyCalendarStyle)));
 			}
 			else if (calendarBook != null && "calendariumarea".equalsIgnoreCase(a.getAreaType())
 					&& a.getContent() instanceof McfCalendarArea) {
@@ -524,7 +538,7 @@ public class Mcf2FoConverter {
 						calendarResources.getLayouts(), calendarResources.getColors(),
 						calendarBook.getCalendarColorSchemas());
 				if (calendar != null) {
-					currentPage.addDrawable(calendar);
+					currentPage.addDrawable(wrap.apply(calendar));
 				}
 				else if (calendarDateMonth != null
 						&& !PageCalendar.isLayoutSupported(calendarArea.getLayoutSchema())) {

@@ -76,6 +76,7 @@ public class Mcf2FoConverterTest {
         File products = new File(new File(install, "Resources"), "products");
         Assert.assertTrue(products.mkdirs());
         String catalogue = "<description>"
+                + "<product name=\"ALB72\" safetymargin=\"0\" bleedmargin=\"0\"><usablesize width=\"1000\" height=\"500\"/></product>"
                 + "<product name=\"CAL8\" safetymargin=\"0\" bleedmargin=\"0\"><usablesize width=\"2970\" height=\"4200\"/></product>"
                 + "<product name=\"CAL28\" safetymargin=\"0\" bleedmargin=\"0\"><usablesize width=\"2970\" height=\"4200\"/></product>"
                 + "</description>";
@@ -110,6 +111,39 @@ public class Mcf2FoConverterTest {
         graphics.fillRect(0, 0, 8, 8);
         graphics.dispose();
         javax.imageio.ImageIO.write(image, "bmp", new File(directory, name));
+    }
+
+    @Test
+    public void albumContentIsClippedAtFlyleavesOnly() throws Exception {
+        Mcf2FoConverter converter = createConverter();
+        String bundle = "<bundlesize width=\"1000\" height=\"500\"/>";
+        String photo = """
+                <area areatype="imagearea"><position left="320" top="150" width="360" height="200"/>
+                <image filename="red.bmp"><cutout left="0" top="0" scale="50"/></image></area>
+                """;
+        String flyleaf = "<background type=\"1\" designElementId=\"99\"/>";
+        File project = writeProject("ALB72", """
+                <addOns><addOn variant="flyleafcolor:black"/></addOns>
+                <page type="emptypage" pagenr="0">%s%s%s</page>
+                <page type="normalpage" pagenr="1">%s</page>
+                <page type="normalpage" pagenr="2">%s%s</page>
+                <page type="normalpage" pagenr="3">%s</page>
+                <page type="normalpage" pagenr="4">%s</page>
+                <page type="emptypage" pagenr="5">%s%s%s</page>
+                """.formatted(bundle, flyleaf, photo, bundle, bundle, photo, bundle, bundle, bundle, flyleaf, photo));
+        writeSolidBackground(project.getParentFile(), "red.bmp", java.awt.Color.RED);
+
+        converter.convert(project, new ByteArrayOutputStream(), 100, false, false, -1, 1.0);
+        for (int page = 1; page <= 3; page++) {
+            var image = javax.imageio.ImageIO.read(new File(tempImageDir, page + ".jpg"));
+            int y = image.getHeight() / 2;
+            int leftRed = (image.getRGB(image.getWidth() * 2 / 5, y) >> 16) & 255;
+            int rightRed = (image.getRGB(image.getWidth() * 3 / 5, y) >> 16) & 255;
+            Assert.assertTrue("Unexpected design content on left half of spread " + page,
+                    page == 1 ? leftRed < 10 : leftRed > 240);
+            Assert.assertTrue("Unexpected design content on right half of spread " + page,
+                    page == 3 ? rightRed < 10 : rightRed > 240);
+        }
     }
 
     @Test
