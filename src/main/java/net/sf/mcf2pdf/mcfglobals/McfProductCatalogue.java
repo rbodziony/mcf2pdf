@@ -58,6 +58,7 @@ public abstract class McfProductCatalogue {
 		digester.addObjectCreate("description/product", McfAlbumTypeImpl.class);
 		DigesterUtil.addSetProperties(digester, "description/product", getAlbumSpecialAttributes());
 		DigesterUtil.addSetProperties(digester, "description/product/usablesize", getUsableSizeAttributes());
+		digester.addCallMethod("description/product/productionnumbering", "setProductionNumbering", 0);
 		String surrounding = "description/product/surroundings/surrounding";
 		digester.addCallMethod(surrounding, "readSurrounding", 3);
 		digester.addCallParam(surrounding, 0, "type");
@@ -83,6 +84,8 @@ public abstract class McfProductCatalogue {
 		result.add(new String[] { "coverextrahorizontal", "coverExtraHorizontal" });
 		result.add(new String[] { "coverextravertical", "coverExtraVertical" });
 		result.add(new String[] { "bleedmargincover", "bleedMarginCover" });
+		// "class" would otherwise collide with Object.getClass()
+		result.add(new String[] { "class", "productClass" });
 		return result;
 	}
 

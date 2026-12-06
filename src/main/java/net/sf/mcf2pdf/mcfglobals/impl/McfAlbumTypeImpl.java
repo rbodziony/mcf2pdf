@@ -7,8 +7,11 @@
  *******************************************************************************/
 package net.sf.mcf2pdf.mcfglobals.impl;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
 
@@ -40,6 +43,10 @@ public class McfAlbumTypeImpl implements McfAlbumType {
 	private String pageBinding;
 
 	private boolean unshadedPhotoPaperSurrounding;
+
+	private String productClass;
+
+	private List<Integer> productionNumbering = Collections.emptyList();
 	
 	// active catalogues of CEWE 8 omit the bleed of some products; it is then taken from products/legacy
 	private boolean bleedMarginDeclared;
@@ -125,6 +132,38 @@ public class McfAlbumTypeImpl implements McfAlbumType {
 		return width == null ? OptionalInt.empty() : OptionalInt.of(width);
 	}
 
+	@Override
+	public String getProductClass() {
+		return productClass;
+	}
+
+	@Override
+	public List<Integer> getProductionNumbering() {
+		return productionNumbering;
+	}
+
+	public void setProductClass(String productClass) {
+		this.productClass = productClass == null ? null : productClass.trim();
+	}
+
+	/** Reads <code>productionnumbering</code>, e.g. "2,1"; an invalid list is ignored. */
+	public void setProductionNumbering(String numbering) {
+		List<Integer> result = new ArrayList<Integer>();
+		if (numbering != null) {
+			for (String part : numbering.trim().split("\\s*,\\s*")) {
+				if (part.isEmpty()) {
+					continue;
+				}
+				try {
+					result.add(Integer.parseInt(part));
+				} catch (NumberFormatException e) {
+					return;
+				}
+			}
+		}
+		productionNumbering = Collections.unmodifiableList(result);
+	}
+
 	public void setName(String name) {
 		this.name = name;
 	}
@@ -206,6 +245,12 @@ public class McfAlbumTypeImpl implements McfAlbumType {
 			coverExtraHorizontal = legacy.coverExtraHorizontal;
 		}
 		legacy.spineWidths.forEach(spineWidths::putIfAbsent);
+		if (productClass == null || productClass.isEmpty()) {
+			productClass = legacy.productClass;
+		}
+		if (productionNumbering.isEmpty()) {
+			productionNumbering = legacy.productionNumbering;
+		}
 		if (!bleedMarginDeclared && legacy.bleedMarginDeclared) {
 			bleedMargin = legacy.bleedMargin;
 			bleedMarginDeclared = true;

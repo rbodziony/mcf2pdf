@@ -17,6 +17,8 @@ public class McfPageImpl implements McfPage {
 	private McfBundlesize bundlesize;
 	
 	private int pageNr;
+
+	private int rotation;
 	
 	private String type;
 	
@@ -50,6 +52,15 @@ public class McfPageImpl implements McfPage {
 
 	public int getPageNr() {
 		return pageNr;
+	}
+
+	@Override
+	public int getRotation() {
+		return rotation;
+	}
+
+	public void setRotation(int rotation) {
+		this.rotation = rotation;
 	}
 
 	public void setPageNr(int pageNr) {
