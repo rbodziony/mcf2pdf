@@ -1,6 +1,6 @@
 # mcf2pdf Converter for Mein CEWE Fotobuch (My CEWE Photobook) files to PDF
 
-Latest Release: Version **0.9.5**
+Latest Release: Version **0.9.6**
 
 
 Initial Author: Florian Albrecht
