@@ -142,6 +142,8 @@ public class PageText implements PageDrawable {
 				default:
 					break;
 				}
+				formatted.setSpaceBefore(cssPixels(cssValue(paragraph.attr("style"), "margin-top")));
+				formatted.setSpaceAfter(cssPixels(cssValue(paragraph.attr("style"), "margin-bottom")));
 				if (paragraph.select("span, br").isEmpty()) {
 					formatted.addText(createFormattedText(paragraph.text(), ""));
 					paras.add(formatted);
@@ -157,6 +159,8 @@ public class PageText implements PageDrawable {
 		FormattedTextParagraph last = appendInlineText(root, paragraph, "", root.attr("style"));
 		if (!last.isEmpty() || paras.size() == previousParagraphCount)
 			paras.add(last);
+		else // a trailing line break ends the block: keep its bottom margin
+			paras.get(paras.size() - 1).setSpaceAfter(last.getSpaceAfter());
 	}
 
 	private FormattedTextParagraph appendInlineText(Element element, FormattedTextParagraph paragraph,
@@ -237,9 +241,9 @@ public class PageText implements PageDrawable {
 			type = ordered ? "decimal" : "disc";
 		switch (type) {
 		case "circle":
-			return "\u25e6";
+			return BULLET_CIRCLE;
 		case "square":
-			return "\u25aa";
+			return BULLET_SQUARE;
 		case "lower-alpha":
 			return number >= 1 && number <= 26 ? (char) ('a' + number - 1) + "." : number + ".";
 		case "upper-alpha":
@@ -247,8 +251,33 @@ public class PageText implements PageDrawable {
 		case "decimal":
 			return number + ".";
 		default:
-			return ordered ? number + "." : "\u2022";
+			return ordered ? number + "." : BULLET_DISC;
 		}
+	}
+
+	private static final String BULLET_DISC = "\u2022";
+
+	private static final String BULLET_CIRCLE = "\u25e6";
+
+	private static final String BULLET_SQUARE = "\u25aa";
+
+	/**
+	 * Text is laid out at this multiple of the output resolution: Java snaps
+	 * small font sizes to whole pixels, which makes line widths, and with them
+	 * the line breaks, depend on the output DPI.
+	 */
+	private static final int LAYOUT_SCALE = 8;
+
+	/** Distance of the default tab stops (Qt: 80), in CEWE text units (1/10 mm). */
+	private static final int TAB_STOP = 80;
+
+	private static void setTextHints(Graphics2D graphics) {
+		graphics.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,
+				java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+		graphics.setRenderingHint(java.awt.RenderingHints.KEY_FRACTIONALMETRICS,
+				java.awt.RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+		graphics.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING,
+				java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
 	}
 
 	private static String cssValue(String css, String name) {
@@ -266,13 +295,44 @@ public class PageText implements PageDrawable {
 		return Float.parseFloat(value.substring(0, value.length() - 2));
 	}
 
-	/** Draws the list marker so that it ends one space before the item text. */
+	/**
+	 * Draws the list marker as Qt's rich text layout (used by CEWE) does: a disc,
+	 * circle or square with a size of a third of the line spacing of the item
+	 * font, vertically centred on the first line and ending one space before the
+	 * text. Numbers are drawn as text in the same place.
+	 */
 	private static void drawBullet(String bullet, AttributedCharacterIterator paragraph, FontRenderContext frc,
-			Graphics2D graphics, float textX, int minX, float baseline) {
+			Graphics2D graphics, float textX, int minX, float lineTop, float baseline) {
 		paragraph.first();
-		AttributedString marker = new AttributedString(bullet + " ", paragraph.getAttributes());
-		TextLayout layout = new TextLayout(marker.getIterator(), frc);
-		layout.draw(graphics, Math.max(minX, textX - layout.getAdvance()), baseline);
+		java.util.Map<java.text.AttributedCharacterIterator.Attribute, Object> attributes = paragraph.getAttributes();
+		java.awt.Font font = (java.awt.Font) attributes.get(java.awt.font.TextAttribute.FONT);
+		Object foreground = attributes.get(java.awt.font.TextAttribute.FOREGROUND);
+		if (font == null || !(BULLET_DISC.equals(bullet) || BULLET_CIRCLE.equals(bullet) || BULLET_SQUARE.equals(bullet))) {
+			AttributedString marker = new AttributedString(bullet + " ", attributes);
+			TextLayout layout = new TextLayout(marker.getIterator(), frc);
+			layout.draw(graphics, Math.max(minX, textX - layout.getAdvance()), baseline);
+			return;
+		}
+		java.awt.font.LineMetrics metrics = font.getLineMetrics("x", frc);
+		float height = metrics.getAscent() + metrics.getDescent();
+		float size = (height + metrics.getLeading()) / 3;
+		float space = new TextLayout(" ", font, frc).getAdvance();
+		float x = Math.max(minX, textX - space - size);
+		float y = lineTop + height / 2 - size / 2;
+		java.awt.Paint previous = graphics.getPaint();
+		graphics.setPaint(foreground instanceof java.awt.Paint ? (java.awt.Paint) foreground : Color.BLACK);
+		java.awt.geom.RectangularShape shape = BULLET_SQUARE.equals(bullet)
+				? new java.awt.geom.Rectangle2D.Float(x, y, size, size)
+				: new java.awt.geom.Ellipse2D.Float(x, y, size, size);
+		if (BULLET_CIRCLE.equals(bullet)) {
+			java.awt.Stroke stroke = graphics.getStroke();
+			graphics.setStroke(new java.awt.BasicStroke(Math.max(1, size / 8)));
+			graphics.draw(shape);
+			graphics.setStroke(stroke);
+		} else {
+			graphics.fill(shape);
+		}
+		graphics.setPaint(previous);
 	}
 
 	@Override
@@ -289,11 +349,16 @@ public class PageText implements PageDrawable {
 	public BufferedImage renderAsBitmap(PageRenderContext context,
 			Point drawOffsetPixels, int widthPX, int heightPX) throws IOException {
 		context.getLog().debug("Rendering text");
+		BufferedImage img = new BufferedImage(context.toPixel(text.getArea().getWidth() / 10.0f),
+				context.toPixel(text.getArea().getHeight() / 10.0f), BufferedImage.TYPE_INT_ARGB);
+		Graphics2D graphics = img.createGraphics();
+		setTextHints(graphics);
+		// lay out and draw in a finer pixel grid, scaled down to the output
+		context = context.scaled(LAYOUT_SCALE);
+		graphics.scale(1.0 / LAYOUT_SCALE, 1.0 / LAYOUT_SCALE);
 		int width = context.toPixel(text.getArea().getWidth() / 10.0f);
 		int height = context.toPixel(text.getArea().getHeight() / 10.0f);
 
-		BufferedImage img = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
-		Graphics2D graphics = img.createGraphics();
 		// Position of the text is determined by <table> margins if available
 		int curY = cssToPixel(context, marginTop);
 		int x = context.toPixel(text.getIndentMargin() / 10.0f);
@@ -304,11 +369,9 @@ public class PageText implements PageDrawable {
 		if (text.getAlignment() != null && text.getAlignment().contains("ALIGNVCENTER")) {
 			BufferedImage scratch = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
 			Graphics2D sg = scratch.createGraphics();
-			int textBottom = 0;
+			setTextHints(sg);
 			Rectangle measureRc = new Rectangle(x, 0, width, Integer.MAX_VALUE / 2);
-			for (FormattedTextParagraph para : paras) {
-				textBottom = drawParagraph(para, sg, measureRc, textBottom, context);
-			}
+			int textBottom = drawParagraphs(sg, measureRc, 0, Integer.MAX_VALUE, context);
 			sg.dispose();
 			if (textBottom < height) {
 				curY = (height - textBottom) / 2;
@@ -321,11 +384,7 @@ public class PageText implements PageDrawable {
 			graphics.fillRect(0, 0, width, height);
 		}
 
-		for (FormattedTextParagraph para : paras) {
-			curY = drawParagraph(para, graphics, rc, curY, context);
-			if (curY > height)
-				break;
-		}
+		drawParagraphs(graphics, rc, curY, height, context);
 
 		graphics.dispose();
 
@@ -334,6 +393,27 @@ public class PageText implements PageDrawable {
 					(float)Math.toRadians(text.getArea().getRotation()), drawOffsetPixels);
 		}
 		return img;
+	}
+
+	/**
+	 * Draws all paragraphs from <code>curY</code> on, stopping below
+	 * <code>maxY</code>. Like Qt, the space between two paragraphs is the larger
+	 * of the bottom margin of the first and the top margin of the second.
+	 *
+	 * @return The y position below the last paragraph, including its bottom margin.
+	 */
+	private int drawParagraphs(Graphics2D graphics, Rectangle rc, int curY, int maxY, PageRenderContext context) {
+		float previousSpaceAfter = 0;
+		boolean first = true;
+		for (FormattedTextParagraph para : paras) {
+			float gap = first ? para.getSpaceBefore() : Math.max(previousSpaceAfter, para.getSpaceBefore());
+			curY = drawParagraph(para, graphics, rc, curY + cssToPixel(context, gap), context);
+			previousSpaceAfter = para.getSpaceAfter();
+			first = false;
+			if (curY > maxY)
+				return curY;
+		}
+		return curY + cssToPixel(context, previousSpaceAfter);
 	}
 
 	private int drawParagraph(FormattedTextParagraph para, Graphics2D graphics,
@@ -352,10 +432,15 @@ public class PageText implements PageDrawable {
 		int marginRightPX = cssToPixel(context, marginRight);
 		int indentPX = cssToPixel(context, para.getIndent());
 		float breakWidth = rc.width - marginRightPX - marginLeftPX - indentPX;
-		float drawPosY = curY + cssToPixel(context, para.getSpaceBefore());
+		float drawPosY = curY;
 		boolean firstLine = true;
 
 		lineMeasurer.setPosition(paragraphStart);
+
+		if (para.containsTab()) {
+			return drawTabbedParagraph(para, paragraph, lineMeasurer, graphics, rc, drawPosY,
+					rc.x + indentPX, breakWidth, cssToPixel(context, TAB_STOP));
+		}
 
 		while (lineMeasurer.getPosition() < paragraphEnd
 				&& drawPosY <= rc.y + rc.height) {
@@ -385,18 +470,92 @@ public class PageText implements PageDrawable {
 			}
 			drawPosX += para.getAlignment() == Alignment.CENTER ? indentPX / 2.0f : indentPX;
 
-			drawPosY += layout.getAscent() + cssToPixel(context, para.getMarginTop());
+			float lineTop = drawPosY;
+			drawPosY += layout.getAscent();
 			layout.draw(graphics, drawPosX, drawPosY);
 			if (firstLine && para.getBullet() != null) {
-				drawBullet(para.getBullet(), paragraph, frc, graphics, drawPosX, rc.x, drawPosY);
+				drawBullet(para.getBullet(), paragraph, frc, graphics, drawPosX, rc.x, lineTop, drawPosY);
 			}
 			firstLine = false;
-			// TODO read margines from top bottom paragrapsh
-			drawPosY += layout.getDescent() + layout.getLeading() + cssToPixel(context, para.getMarginBottom());
+			drawPosY += layout.getDescent() + layout.getLeading();
 		}
-		drawPosY += cssToPixel(context, para.getSpaceAfter());
 
 		return (int)drawPosY;
+	}
+
+	/**
+	 * Lays out a left aligned paragraph containing tab characters: every tab
+	 * moves the text to the next tab stop, counted from the start of the line.
+	 */
+	private static int drawTabbedParagraph(FormattedTextParagraph para, AttributedCharacterIterator paragraph,
+			LineBreakMeasurer lineMeasurer, Graphics2D graphics, Rectangle rc, float drawPosY, float lineX,
+			float breakWidth, int tabStop) {
+		int end = paragraph.getEndIndex();
+		List<Integer> tabs = new java.util.ArrayList<Integer>();
+		for (char c = paragraph.first(); c != AttributedCharacterIterator.DONE; c = paragraph.next()) {
+			if (c == '\t')
+				tabs.add(paragraph.getIndex());
+		}
+		tabs.add(end);
+		int tab = 0;
+		boolean firstLine = true;
+		FontRenderContext frc = graphics.getFontRenderContext();
+		while (lineMeasurer.getPosition() < end && drawPosY <= rc.y + rc.height) {
+			List<TextLayout> segments = new java.util.ArrayList<TextLayout>();
+			List<Float> positions = new java.util.ArrayList<Float>();
+			float x = 0;
+			boolean lineContainsText = false;
+			while (lineMeasurer.getPosition() < end) {
+				while (tabs.get(tab) < lineMeasurer.getPosition())
+					tab++;
+				boolean atTab = tabs.get(tab) == lineMeasurer.getPosition() && tabs.get(tab) < end;
+				if (atTab) {
+					// skip the tab character itself and go to the next stop after x
+					lineMeasurer.setPosition(lineMeasurer.getPosition() + 1);
+					float next = (float) (Math.floor(x / tabStop) + 1) * tabStop;
+					if (next > breakWidth && lineContainsText)
+						break;
+					x = next;
+					continue;
+				}
+				float wrappingWidth = breakWidth - x;
+				TextLayout layout = wrappingWidth > 0
+						? lineMeasurer.nextLayout(wrappingWidth, tabs.get(tab), lineContainsText)
+						: null;
+				if (layout == null)
+					break;
+				segments.add(layout);
+				positions.add(x);
+				x += layout.getAdvance();
+				lineContainsText = true;
+				if (lineMeasurer.getPosition() < tabs.get(tab))
+					break; // the line was wrapped before the next tab
+			}
+			if (segments.isEmpty()) {
+				if (lineContainsText || lineMeasurer.getPosition() >= end)
+					break;
+				// a word wider than the line: force it
+				segments.add(lineMeasurer.nextLayout(breakWidth));
+				positions.add(0f);
+			}
+			float ascent = 0;
+			float descentLeading = 0;
+			for (TextLayout l : segments) {
+				ascent = Math.max(ascent, l.getAscent());
+				descentLeading = Math.max(descentLeading, l.getDescent() + l.getLeading());
+			}
+			float lineTop = drawPosY;
+			drawPosY += ascent;
+			for (int i = 0; i < segments.size(); i++) {
+				segments.get(i).draw(graphics, lineX + positions.get(i), drawPosY);
+			}
+			if (firstLine && para.getBullet() != null) {
+				drawBullet(para.getBullet(), paragraph, frc, graphics, lineX, rc.x, lineTop, drawPosY);
+			}
+			firstLine = false;
+			drawPosY += descentLeading;
+		}
+		return (int) drawPosY;
 	}
 	
 	//<body> style

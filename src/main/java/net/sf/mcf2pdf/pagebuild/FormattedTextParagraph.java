@@ -153,6 +153,14 @@ public class FormattedTextParagraph {
 		return string.getIterator();
 	}
 
+	public boolean containsTab() {
+		for (FormattedText t : texts) {
+			if (t.getText().indexOf('\t') >= 0)
+				return true;
+		}
+		return false;
+	}
+
 	public boolean isEmpty() {
 		if (texts.isEmpty())
 			return true;
