@@ -54,10 +54,12 @@ public interface McfAlbumType {
 
 	/**
 	 * Whether every page record is printed as a separate sheet side, without spreads:
-	 * folded cards (<code>card</code>) and playing cards (<code>playing_card</code>).
+	 * folded cards (<code>card</code>), playing cards (<code>playing_card</code>),
+	 * photo gifts such as mugs (<code>simple_gift</code>) and puzzles (<code>puzzle</code>).
 	 */
 	public default boolean isSinglePageProduct() {
-		return "card".equals(getProductClass()) || "playing_card".equals(getProductClass());
+		String c = getProductClass();
+		return "card".equals(c) || "playing_card".equals(c) || "simple_gift".equals(c) || "puzzle".equals(c);
 	}
 
 }

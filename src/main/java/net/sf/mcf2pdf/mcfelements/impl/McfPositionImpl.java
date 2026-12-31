@@ -80,4 +80,13 @@ public class McfPositionImpl extends AbstractMcfAreaContentImpl implements McfPo
 	public void setZPosition(int zPosition) {
 		this.zPosition = zPosition;
 	}
+
+	/** Setter for the <code>zposition</code> attribute, as written by CEWE. */
+	public void setZposition(String zPosition) {
+		try {
+			this.zPosition = Math.round(Float.parseFloat(zPosition.trim()));
+		} catch (NumberFormatException e) {
+			log.warn("Invalid zposition '" + zPosition + "'");
+		}
+	}
 }
