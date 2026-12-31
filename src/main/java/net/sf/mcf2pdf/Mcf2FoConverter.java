@@ -45,6 +45,7 @@ import net.sf.mcf2pdf.calendar.CalendarDateModel;
 import net.sf.mcf2pdf.mcfglobals.McfAlbumType;
 import net.sf.mcf2pdf.mcfglobals.McfProductCatalogue;
 import net.sf.mcf2pdf.mcfglobals.McfResourceScanner;
+import net.sf.mcf2pdf.pagebuild.AreaZOrder;
 import net.sf.mcf2pdf.pagebuild.BitmapPageBuilder;
 import net.sf.mcf2pdf.pagebuild.PageBackground;
 import net.sf.mcf2pdf.pagebuild.PageBinding;
@@ -528,8 +529,12 @@ public class Mcf2FoConverter {
 		addAreaDrawables(areas, UnaryOperator.identity());
 	}
 
-	private void addAreaDrawables(List<? extends McfArea> areas, UnaryOperator<PageDrawable> wrap) {
+	private void addAreaDrawables(List<? extends McfArea> areas, UnaryOperator<PageDrawable> clip) {
+		// paint in the order the CEWE editor establishes when loading the project
+		java.util.Map<McfArea, Integer> zOrder = AreaZOrder.normalize(areas);
 		for (McfArea a : areas) {
+			int z = zOrder.get(a);
+			UnaryOperator<PageDrawable> wrap = d -> AreaZOrder.withZPosition(clip.apply(d), z);
 			if (McfArea.IMAGEBACKGROUNDAREA.matcher(a.getAreaType()).matches()) {
 				currentPage.addDrawable(wrap.apply(new PageImageBackground((McfImageBackground)a.getContent(), calendarBook != null)));
 			}

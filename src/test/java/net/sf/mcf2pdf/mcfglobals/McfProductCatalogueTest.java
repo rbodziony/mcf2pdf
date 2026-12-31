@@ -147,6 +147,8 @@ public class McfProductCatalogueTest {
                 </product>
                 <product name="PLC53" class="playing_card" binding="calendar_simplex"/>
                 <product name="CUP14" class="simple_gift" binding="calendar_simplex"/>
+                <product name="CPZ2" class="puzzle" binding="calendar_simplex"/>
+                <product name="ALB29" class="book" binding="booklet"/>
                 <product name="BAD" class="card"><productionnumbering>2,x</productionnumbering></product>
                 """);
 
@@ -156,7 +158,9 @@ public class McfProductCatalogueTest {
         assertTrue(card.isSinglePageProduct());
         assertTrue(catalogue.getAlbumType("PLC53").isSinglePageProduct());
         assertTrue(catalogue.getAlbumType("PLC53").getProductionNumbering().isEmpty());
-        assertFalse(catalogue.getAlbumType("CUP14").isSinglePageProduct());
+        assertTrue(catalogue.getAlbumType("CUP14").isSinglePageProduct());
+        assertTrue(catalogue.getAlbumType("CPZ2").isSinglePageProduct());
+        assertFalse(catalogue.getAlbumType("ALB29").isSinglePageProduct());
         assertTrue(catalogue.getAlbumType("BAD").getProductionNumbering().isEmpty());
     }
 

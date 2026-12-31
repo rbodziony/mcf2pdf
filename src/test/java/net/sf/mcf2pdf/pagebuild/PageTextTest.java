@@ -338,6 +338,109 @@ public class PageTextTest {
 				Math.abs(rows200[0] - 2 * rows100[0]) <= 4);
 	}
 
+	private static BufferedImage render(String body, float widthUnits, float heightUnits, int dpi) throws Exception {
+		McfTextImpl text = new McfTextImpl();
+		text.setHtmlContent("<html><body style=\" font-family:'Dialog'; font-size:12pt;\">" + body + "</body></html>");
+		McfAreaImpl area = new McfAreaImpl();
+		area.setWidth(widthUnits);
+		area.setHeight(heightUnits);
+		text.setArea(area);
+		PageRenderContext context = new PageRenderContext(dpi, 1.0, new McfResourceScanner(Collections.emptyList()), null);
+		return new PageText(text).renderAsBitmap(context, new Point(0, 0), 0, 0);
+	}
+
+	/** Start rows of the ink runs (text lines) of an image. */
+	private static java.util.List<Integer> inkLines(BufferedImage img) {
+		java.util.List<Integer> lines = new java.util.ArrayList<Integer>();
+		boolean inLine = false;
+		for (int y = 0; y < img.getHeight(); y++) {
+			boolean ink = false;
+			for (int x = 0; x < img.getWidth() && !ink; x++)
+				ink = (img.getRGB(x, y) >>> 24) > 128;
+			if (ink && !inLine)
+				lines.add(y);
+			inLine = ink;
+		}
+		return lines;
+	}
+
+	private static int firstInkColumn(BufferedImage img, int fromRow, int toRow) {
+		for (int x = 0; x < img.getWidth(); x++)
+			for (int y = fromRow; y < toRow; y++)
+				if ((img.getRGB(x, y) >>> 24) > 128)
+					return x;
+		return -1;
+	}
+
+	@Test
+	public void paragraphMarginsAreReadAndCollapsedLikeQt() throws Exception {
+		McfTextImpl text = new McfTextImpl();
+		text.setHtmlContent("<p style=\" margin-top:12px; margin-bottom:6px;\"><span>A</span></p>"
+				+ "<p style=\"-qt-paragraph-type:empty; margin-top:0px; margin-bottom:30px;\"><br /></p>");
+		java.util.List<FormattedTextParagraph> paras = new PageText(text).getParas();
+		Assert.assertEquals(2, paras.size());
+		Assert.assertEquals(12, paras.get(0).getSpaceBefore(), 0.01);
+		Assert.assertEquals(6, paras.get(0).getSpaceAfter(), 0.01);
+		Assert.assertEquals("empty paragraph keeps its bottom margin", 30, paras.get(1).getSpaceAfter(), 0.01);
+
+		// 10 mm between the paragraphs: the larger of the two margins, not their sum
+		String p = "<p style=\" margin-top:%dpx; margin-bottom:%dpx;\"><span>I</span></p>";
+		java.util.List<Integer> collapsed = inkLines(render(String.format(p, 0, 100) + String.format(p, 100, 0), 400, 600, 254));
+		java.util.List<Integer> single = inkLines(render(String.format(p, 0, 0) + String.format(p, 100, 0), 400, 600, 254));
+		Assert.assertEquals(2, collapsed.size());
+		Assert.assertEquals(collapsed.get(1) - collapsed.get(0), single.get(1) - single.get(0), 1);
+		java.util.List<Integer> none = inkLines(render(String.format(p, 0, 0) + String.format(p, 0, 0), 400, 600, 254));
+		Assert.assertEquals(100, (single.get(1) - single.get(0)) - (none.get(1) - none.get(0)), 1);
+	}
+
+	@Test
+	public void tabsMoveTheTextToStopsEveryEightMillimetres() throws Exception {
+		// 254 dpi: one pixel per CEWE unit (1/10 mm)
+		BufferedImage plain = render("<p><span>I</span></p>", 600, 200, 254);
+		BufferedImage tabbed = render("<p><span>\tI</span></p>", 600, 200, 254);
+		BufferedImage twoTabs = render("<p><span>I\t\tI</span></p>", 600, 200, 254);
+		int x0 = firstInkColumn(plain, 0, plain.getHeight());
+		Assert.assertEquals(80, firstInkColumn(tabbed, 0, tabbed.getHeight()) - x0, 1);
+		int lastInk = -1;
+		for (int x = 0; x < twoTabs.getWidth(); x++)
+			for (int y = 0; y < twoTabs.getHeight(); y++)
+				if ((twoTabs.getRGB(x, y) >>> 24) > 128)
+					lastInk = x;
+		Assert.assertTrue("second I at the stop at 16 mm: " + (lastInk - x0), Math.abs(lastInk - x0 - 160) < 15);
+	}
+
+	@Test
+	public void discBulletIsAThirdOfTheLineSpacing() throws Exception {
+		BufferedImage img = render("<ul style=\"-qt-list-indent: 1;\"><li style=\" font-size:24pt;\"><span>I</span></li></ul>",
+				600, 300, 254);
+		// the bullet is left of the list indent (40 units)
+		int left = firstInkColumn(img, 0, img.getHeight());
+		int right = left;
+		int top = Integer.MAX_VALUE, bottom = -1;
+		for (int x = left; x < 40; x++)
+			for (int y = 0; y < img.getHeight(); y++)
+				if ((img.getRGB(x, y) >>> 24) > 128) {
+					right = Math.max(right, x);
+					top = Math.min(top, y);
+					bottom = Math.max(bottom, y);
+				}
+		java.awt.Font font = new java.awt.Font("Dialog", java.awt.Font.PLAIN, 1).deriveFont(24f / 72 * 254);
+		java.awt.font.LineMetrics lm = font.getLineMetrics("x", new java.awt.font.FontRenderContext(null, true, true));
+		float expected = (lm.getAscent() + lm.getDescent() + lm.getLeading()) / 3;
+		Assert.assertEquals(expected, right - left + 1, 2);
+		Assert.assertEquals(expected, bottom - top + 1, 2);
+	}
+
+	@Test
+	public void lineBreaksDoNotDependOnTheResolution() throws Exception {
+		String body = "<p><span>Mama Franciszka - Maria Tobiasz z domu Harchut urodziła się 3 sierpnia 1886 roku w Zagórzycach,"
+				+ " była córką Szymona Harchuta i Zofii Harchut z domu Baran, miała sześcioro rodzeństwa.</span></p>";
+		int lines60 = inkLines(render(body, 700, 600, 60)).size();
+		for (int dpi : new int[] { 72, 100, 150, 300 }) {
+			Assert.assertEquals("lines at " + dpi + " dpi", lines60, inkLines(render(body, 700, 600, dpi)).size());
+		}
+	}
+
 	private static BufferedImage renderText(String alignment) throws Exception {
 		return renderText(alignment, 100);
 	}

@@ -1,6 +1,6 @@
 # mcf2pdf Converter for Mein CEWE Fotobuch (My CEWE Photobook) files to PDF
 
-Latest Release: Version **0.9.6**
+Latest Release: Version **0.9.7**
 
 
 Initial Author: Florian Albrecht
@@ -53,8 +53,10 @@ use `%LOCALAPPDATA%\CEWE\hps`, older versions `C:\ProgramData\hps`. Examples:
     mcf2pdf -i "C:\Program Files\CEWE\CEWE Fotoswiat" -e "<CEWE 6.4.3 installation>\Resources\photofun" calendar.mcf out.pdf
     mcf2pdf -i "<CEWE 5.x installation>" -e "<CEWE 6.4.3 installation>\Resources\photofun" calendar.mcf out-cewe5.pdf
 
-Folded cards (CEWE product class `card`, e.g. `EC201S10`) and playing cards
-(class `playing_card`, e.g. `PLC53`) are exported page by page: every page of
+Folded cards (CEWE product class `card`, e.g. `EC201S10`), playing cards
+(class `playing_card`, e.g. `PLC53`), photo gifts such as mugs (class
+`simple_gift`, e.g. `CUP14`, exported as the flat print area) and puzzles
+(class `puzzle`, e.g. `CPZ2`) are exported page by page: every page of
 the project becomes one PDF page of its own size, without spreads or binding
 shadow. Pages that CEWE stores rotated, like both sides of a single-sided folded
 card, are turned upright as the CEWE editor shows them and follow the product's

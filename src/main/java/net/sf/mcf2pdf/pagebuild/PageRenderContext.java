@@ -45,6 +45,14 @@ public final class PageRenderContext {
 	}
 
 	/**
+	 * Returns a context for the same resources at <code>factor</code> times the
+	 * resolution, e.g. to lay out text with resolution independent metrics.
+	 */
+	public PageRenderContext scaled(int factor) {
+		return new PageRenderContext(targetDpi * factor, sx, resources, albumType);
+	}
+
+	/**
 	 * Returns a log object which can be used to log rendering related messages.
 	 *
 	 * @return A log object which can be used to log rendering related messages.
